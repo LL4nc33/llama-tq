@@ -137,6 +137,28 @@ static __global__ void __launch_bounds__(CUDA_CONCAT_BLOCK_SIZE)
 }
 
 
+// non-contiguous concat along dim 0 with short rows (the conv states of the delta-net layers: 3 + n_tokens values per
+// channel): one thread per dst element instead of one block per row, which leaves most of the block idle
+static __global__ void concat_f32_non_cont_short_rows(
+        const char * src0, const char * src1, char * dst, const int64_t ne00, const int64_t ne0, const int64_t ne1,
+        const int64_t ne2, const int64_t n,
+        const uint64_t nb00, const uint64_t nb01, const uint64_t nb02, const uint64_t nb03,
+        const uint64_t nb10, const uint64_t nb11, const uint64_t nb12, const uint64_t nb13,
+        const uint64_t nb0,  const uint64_t nb1,  const uint64_t nb2,  const uint64_t nb3) {
+    const int64_t i = (int64_t) blockIdx.x*blockDim.x + threadIdx.x;
+    if (i >= n) {
+        return;
+    }
+    const int64_t i0 = i % ne0;
+    const int64_t i1 = (i / ne0) % ne1;
+    const int64_t i2 = (i / (ne0*ne1)) % ne2;
+    const int64_t i3 = i / (ne0*ne1*ne2);
+    const float * x = i0 < ne00 ?
+        (const float *) (src0 + i3*nb03 + i2*nb02 + i1*nb01 + i0*nb00) :
+        (const float *) (src1 + i3*nb13 + i2*nb12 + i1*nb11 + (i0 - ne00)*nb10);
+    *(float *) (dst + i3*nb3 + i2*nb2 + i1*nb1 + i0*nb0) = *x;
+}
+
 void ggml_cuda_op_concat(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
     const ggml_tensor * src0 = dst->src[0];
     const ggml_tensor * src1 = dst->src[1];
@@ -171,6 +193,15 @@ void ggml_cuda_op_concat(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
             CUDA_CHECK(cudaMemcpyAsync(dst_d,           src0_d, size0, cudaMemcpyDeviceToDevice, stream));
             CUDA_CHECK(cudaMemcpyAsync(dst_d + size0/4, src1_d, size1, cudaMemcpyDeviceToDevice, stream));
         }
+    } else if (dim == 0 && dst->ne[0] <= CUDA_CONCAT_BLOCK_SIZE/4) {
+        const int64_t n = ggml_nelements(dst);
+        const int64_t nblocks = (n + CUDA_CONCAT_BLOCK_SIZE - 1) / CUDA_CONCAT_BLOCK_SIZE;
+        concat_f32_non_cont_short_rows<<<nblocks, CUDA_CONCAT_BLOCK_SIZE, 0, stream>>>(
+            (const char *) src0->data, (const char *) src1->data, (char *) dst->data, src0->ne[0], dst->ne[0], dst->ne[1],
+            dst->ne[2], n,
+            src0->nb[0], src0->nb[1], src0->nb[2], src0->nb[3],
+            src1->nb[0], src1->nb[1], src1->nb[2], src1->nb[3],
+            dst->nb[0],  dst->nb[1],  dst->nb[2],  dst->nb[3]);
     } else {
         dim3 grid_dim(dst->ne[1], dst->ne[2], dst->ne[3]);
         auto launch_kernel = [&](auto dim) {
