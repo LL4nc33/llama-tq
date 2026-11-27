@@ -2463,7 +2463,8 @@ static void ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
         // 512 x 2048: 9.4 -> 7.8 us). With 4096 rows (32 tiles) MMQ runs tiled and stays ahead (4096 x 14336 q2_K:
         // MMVQ 228 us, MMQ 178 us). Rows longer than 4096 give stream-k enough work, 5 columns then go to MMQ again
         // (2560 x 17408 iq4_xs: MMVQ 160 us, MMQ 131 us); types whose MMVQ loses from 3 columns on (q3_K) keep MMQ.
-        int mmvq_max_batch = ggml_cuda_mmvq_max_batch_turing(src0->type, cc);
+        int mmvq_max_batch = std::max(ggml_cuda_mmvq_max_batch_turing(src0->type, cc),
+                                      ggml_cuda_mmvq_iq_turing_max_batch(src0->type, cc));
         const int64_t row_tiles = (src0->ne[1] + get_mmq_y_host(cc) - 1) / get_mmq_y_host(cc);
         if (mmvq_max_batch >= 3 &&
                 100 * row_tiles < (int64_t) MMQ_TILING_MIN_EFFICIENCY_PERCENT * ggml_cuda_info().devices[ctx.device].nsm) {

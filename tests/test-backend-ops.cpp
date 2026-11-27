@@ -10430,6 +10430,27 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         }
     }
 
+    // codebook i-quant mat-vec (the Turing kernel in mmvq-iq-turing.cuh): 77 rows leave a partial row group, 1..8
+    // columns; K = 17408 is split into slices of K from 3 columns on; the fused gate + GLU and the fused biases
+    for (ggml_type type : {GGML_TYPE_IQ1_S, GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ2_XS, GGML_TYPE_IQ2_S,
+                           GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ3_S}) {
+        for (int64_t k : {256, 1280, 5120, 17408}) {
+            for (int64_t n = 1; n <= 8; ++n) {
+                if (k == 17408 && n != 1 && n != 3 && n != 8) {
+                    continue;
+                }
+                test_cases.emplace_back(new test_mul_mat(type, GGML_TYPE_F32, 77, n, k, {1, 1}, {1, 1}));
+            }
+            for (ggml_glu_op glu_op : {GGML_GLU_OP_SWIGLU, GGML_GLU_OP_GEGLU}) {
+                for (bool with_bias : {false, true}) {
+                    test_cases.emplace_back(new test_mul_mat_vec_fusion(type, glu_op, 1, 77, k, false, 1, 1, false, with_bias, true, {1, 1}));
+                }
+            }
+            // the residual add fused into the projection (x_bias without a gate)
+            test_cases.emplace_back(new test_mul_mat_vec_fusion(type, GGML_GLU_OP_SWIGLU, 1, 77, k, false, 1, 1, false, true, false, {1, 1}));
+        }
+    }
+
     for (auto gate : {GATING_FUNC_SOFTMAX, GATING_FUNC_SIGMOID, GATING_FUNC_SOFTMAX_WEIGHT}) {
         for (bool with_norm : {false, true}) {
             for (bool bias_probs : {false, true}) {

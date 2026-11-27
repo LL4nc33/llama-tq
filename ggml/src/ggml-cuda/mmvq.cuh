@@ -6,6 +6,9 @@
 // based on the quantization type and GPU architecture (compute capability).
 int get_mmvq_mmid_max_batch(ggml_type type, int cc);
 
+// columns up to which the Turing i-quant kernel (mmvq-iq-turing.cuh) takes a MUL_MAT, 0 if it does not cover the type
+int ggml_cuda_mmvq_iq_turing_max_batch(ggml_type type, int cc);
+
 void ggml_cuda_mul_mat_vec_q(ggml_backend_cuda_context & ctx,
     const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst, const ggml_cuda_mm_fusion_args_host * fusion = nullptr);
 

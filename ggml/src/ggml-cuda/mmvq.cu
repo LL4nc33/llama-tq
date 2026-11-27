@@ -1,6 +1,7 @@
 #include "mmvq.cuh"
 #include "mmq.cuh"
 #include "mmvq-ptq1_0.cuh"
+#include "mmvq-iq-turing.cuh"
 #include "quantize.cuh"
 #include "unary.cuh"
 #include "vecdotq.cuh"
@@ -245,6 +246,23 @@ static constexpr __host__ __device__ int get_mmvq_mmid_max_batch_rdna4(ggml_type
 }
 
 // Host function: returns the max batch size for the current arch+type at runtime.
+int ggml_cuda_mmvq_iq_turing_max_batch(ggml_type type, int cc) {
+    if (!iqt_can_use(cc, 1, false, 1, 1)) {
+        return 0;
+    }
+    switch (type) {
+        case GGML_TYPE_IQ1_S:
+        case GGML_TYPE_IQ2_XXS:
+        case GGML_TYPE_IQ2_XS:
+        case GGML_TYPE_IQ2_S:
+        case GGML_TYPE_IQ3_XXS:
+        case GGML_TYPE_IQ3_S:
+            return MMVQ_MAX_BATCH_SIZE;
+        default:
+            return 0;
+    }
+}
+
 int get_mmvq_mmid_max_batch(ggml_type type, int cc) {
     // NVIDIA: Volta, Ada Lovelace, and Blackwell always use MMVQ for MUL_MAT_ID.
     if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
@@ -1067,6 +1085,11 @@ static void mul_mat_vec_q_switch_ncols_dst(
     const int                     cc        = ggml_cuda_info().devices[device].cc;
     const int warp_size = ggml_cuda_info().devices[device].warp_size;
     const mmvq_parameter_table_id table_id  = get_device_table_id(cc);
+
+    if (mul_mat_vec_iq_turing_try<type>(vx, vy, ids, fusion, dst, ncols_x, nrows_x, ncols_dst, stride_row_x,
+                                        stride_col_y, stride_col_dst, nchannels_dst, nsamples_dst, cc, stream)) {
+        return;
+    }
 
     const bool has_fusion = fusion.gate != nullptr || fusion.x_bias != nullptr || fusion.gate_bias != nullptr;
     const bool has_ids = ids != nullptr;
