@@ -808,7 +808,7 @@ llama_model_qwen35moe::graph_mtp::graph_mtp(const llama_model & model, const llm
 
     ggml_tensor * head_w = layer.nextn.shared_head_head ? layer.nextn.shared_head_head : model.output;
     GGML_ASSERT(head_w && "QWEN35MOE MTP: missing LM head (nextn.shared_head_head or model.output)");
-    cur = build_lora_mm(head_w, cur);
+    cur = build_mtp_draft_logits(head_w, model.mtp_draft_head, model.mtp_draft_ids, cur);
     cb(cur, "result_output", -1);
 
     res->t_logits = cur;

@@ -1249,6 +1249,12 @@ struct llm_graph_context {
 
     void build_logits_top_k() const;
 
+    // LM head of an MTP draft. With a draft vocabulary (llama_model_base::create_mtp_draft_head) only the rows of the
+    // draft_ids tokens are multiplied, their logits are scattered into a row of n_vocab filled with -inf. A draft only
+    // needs its most likely tokens and the target verifies every draft with the full head, so the output is the same.
+    ggml_tensor * build_mtp_draft_logits(ggml_tensor * head_w, ggml_tensor * draft_head, ggml_tensor * draft_ids,
+                                         ggml_tensor * cur) const;
+
     //
     // dense (out)
     //

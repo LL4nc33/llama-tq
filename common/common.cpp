@@ -1475,6 +1475,7 @@ struct llama_model_params common_model_params_to_llama(common_params & params) {
     mparams.use_extra_bufts = !params.no_extra_bufts;
     mparams.no_host         = params.no_host;
     mparams.moe_pin_experts = params.moe_pin_experts;
+    mparams.mtp_draft_vocab = params.mtp_draft_vocab.empty() ? nullptr : params.mtp_draft_vocab.c_str();
     mparams.tensor_read_lazy = params.tensor_read_lazy;
 
     if (params.kv_overrides.empty()) {

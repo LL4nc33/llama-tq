@@ -3783,6 +3783,15 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_DRAFT_P_MIN"));
     add_opt(common_arg(
+        {"--draft-vocab"}, "FILE[:N]",
+        "MTP drafts score only the tokens of FILE (token ids, most frequent first; the first N of them); the target "
+        "still verifies with its full LM head, so the output is the same (Qwen3.5/3.6/3.8 MTP, see "
+        "scripts/mtp-draft-vocab.py)",
+        [](common_params & params, const std::string & value) {
+            params.mtp_draft_vocab = value;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_DRAFT_VOCAB"));
+    add_opt(common_arg(
         {"-cd", "--ctx-size-draft"}, "N",
         string_format("size of the prompt context for the draft model (default: %d, 0 = loaded from model)", params.speculative.n_ctx),
         [](common_params & params, int value) {

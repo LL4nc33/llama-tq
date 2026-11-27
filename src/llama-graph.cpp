@@ -3242,6 +3242,21 @@ void llm_graph_context::build_pooling(
     ggml_build_forward_expand(gf, cur);
 }
 
+ggml_tensor * llm_graph_context::build_mtp_draft_logits(ggml_tensor * head_w, ggml_tensor * draft_head,
+                                                       ggml_tensor * draft_ids, ggml_tensor * cur) const {
+    if (!draft_head || !draft_ids) {
+        return build_lora_mm(head_w, cur);
+    }
+    const int64_t n_vocab  = head_w->ne[1];
+    const int64_t n_draft  = draft_head->ne[1];
+    const int64_t n_rows   = cur->ne[1];
+
+    ggml_tensor * sub  = ggml_mul_mat(ctx0, draft_head, cur);                               // [n_draft, n_rows]
+    ggml_tensor * full = ggml_fill(ctx0, ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, 1, n_vocab, n_rows), -INFINITY);
+    full = ggml_set_rows(ctx0, full, ggml_reshape_3d(ctx0, sub, 1, n_draft, n_rows), draft_ids);
+    return ggml_reshape_2d(ctx0, full, n_vocab, n_rows);
+}
+
 void llm_graph_context::build_logits_top_k() const {
     // also for a batch without outputs (no rows): a graph whose nodes depend on the number of outputs no longer matches
     // the reserved one, and its compute buffers are re-allocated at every ubatch of a prompt

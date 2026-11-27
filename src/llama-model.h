@@ -605,6 +605,10 @@ struct llama_model {
     struct ggml_tensor * output_s        = nullptr;
     struct ggml_tensor * output_norm_enc = nullptr;
 
+    // MTP draft vocabulary (llama_model_params::mtp_draft_vocab): the LM head rows of the listed tokens and their ids
+    struct ggml_tensor * mtp_draft_head = nullptr;
+    struct ggml_tensor * mtp_draft_ids  = nullptr;
+
     // DFlash / DSpark speculative drafter (model-level projections)
     // hrm-text initial low-cycle state
     struct ggml_tensor * hrm_z_l_init = nullptr;
@@ -793,6 +797,8 @@ struct llama_model_base : public llama_model {
     void load_hadamard_metadata(llama_model_loader & ml);
     // rotation / sign tensors for the folded weights, once the weights have buffers
     void create_hadamard_tensors();
+    // llama_model_params::mtp_draft_vocab = <file of token ids, most frequent first>[:<count>]: a smaller LM head for MTP drafts
+    void create_mtp_draft_head();
     // --moe-pin-experts: pin host-resident expert weights for async copies to the GPU
     void pin_host_experts();
 

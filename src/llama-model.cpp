@@ -24,8 +24,10 @@
 #include <algorithm>
 #include <cassert>
 #include <cfloat>
+#include <cinttypes>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -1668,6 +1670,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
     }
 
     create_hadamard_tensors();
+    create_mtp_draft_head();
 
     if (params.moe_pin_experts) {
         pin_host_experts();
@@ -1872,6 +1875,83 @@ void llama_model_base::load_hadamard_metadata(llama_model_loader & ml) {
     LLAMA_LOG_INFO("%s: prism.hadamard v%u: %zu folded weight(s), %zu latent table(s), block %u, signs %s%s\n",
             __func__, version, hadamard_weight_blocks.size(), hadamard_inverse_blocks.size(), block_size,
             sign_mode.c_str(), hadamard_gdn_v_grouped ? ", gdn_v_grouped" : "");
+}
+
+void llama_model_base::create_mtp_draft_head() {
+    const char * spec = params.mtp_draft_vocab;
+    if (spec == nullptr || *spec == '\0' || hparams.nextn_predict_layers == 0) {
+        return;
+    }
+    // <file>[:<count>]: token ids, most frequent first, separated by white space
+    std::string path = spec;
+    int64_t n_max = -1;
+    if (const size_t colon = path.rfind(':'); colon != std::string::npos && colon + 1 < path.size() &&
+            std::all_of(path.begin() + colon + 1, path.end(), ::isdigit)) {
+        n_max = std::stoll(path.substr(colon + 1));
+        path  = path.substr(0, colon);
+    }
+
+    const llama_layer & mtp = layers[hparams.n_layer - 1];
+    ggml_tensor * head = mtp.nextn.shared_head_head ? mtp.nextn.shared_head_head : output;
+    if (head == nullptr || head->buffer == nullptr) {
+        LLAMA_LOG_WARN("%s: no LM head for the MTP draft vocabulary\n", __func__);
+        return;
+    }
+    const int64_t n_vocab = head->ne[1];
+
+    std::vector<int32_t> ids;
+    {
+        std::ifstream f(path);
+        if (!f) {
+            throw std::runtime_error(format("MTP draft vocabulary: cannot read %s", path.c_str()));
+        }
+        std::vector<bool> seen(n_vocab, false);
+        int64_t id;
+        while (f >> id && (n_max < 0 || (int64_t) ids.size() < n_max)) {
+            if (id >= 0 && id < n_vocab && !seen[id]) {
+                seen[id] = true;
+                ids.push_back((int32_t) id);
+            }
+        }
+    }
+    if (ids.empty() || (int64_t) ids.size() >= n_vocab) {
+        LLAMA_LOG_WARN("%s: MTP draft vocabulary of %zu tokens ignored\n", __func__, ids.size());
+        return;
+    }
+    const int64_t n_draft  = (int64_t) ids.size();
+    const size_t  row_size = ggml_row_size(head->type, head->ne[0]);
+
+    ggml_init_params params = {
+        /*.mem_size   =*/ 2*ggml_tensor_overhead(),
+        /*.mem_buffer =*/ NULL,
+        /*.no_alloc   =*/ true,
+    };
+    ggml_context_ptr ctx { ggml_init(params) };
+    mtp_draft_head = ggml_new_tensor_2d(ctx.get(), head->type, head->ne[0], n_draft);
+    mtp_draft_ids  = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_I32, n_draft);
+    ggml_set_name(mtp_draft_head, "mtp_draft_head.weight");
+    ggml_set_name(mtp_draft_ids,  "mtp_draft_ids");
+
+    ggml_backend_buffer_type_t buft = ggml_backend_buffer_get_type(head->buffer);
+    ggml_backend_buffer_ptr buffer { ggml_backend_alloc_ctx_tensors_from_buft(ctx.get(), buft) };
+    if (!buffer) {
+        throw std::runtime_error(format("unable to allocate %s buffer for the MTP draft head", ggml_backend_buft_name(buft)));
+    }
+    ggml_backend_buffer_set_usage(buffer.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+
+    std::vector<uint8_t> rows((size_t) n_draft*row_size);
+    for (int64_t i = 0; i < n_draft; ++i) {
+        ggml_backend_tensor_get(head, rows.data() + i*row_size, (size_t) ids[i]*head->nb[1], row_size);
+    }
+    ggml_backend_tensor_set(mtp_draft_head, rows.data(), 0, rows.size());
+    ggml_backend_tensor_set(mtp_draft_ids,  ids.data(),  0, ids.size()*sizeof(int32_t));
+
+    LLAMA_LOG_INFO("%s: MTP draft vocabulary: %" PRId64 " of %" PRId64 " tokens, %.1f MiB on %s\n", __func__,
+                   n_draft, n_vocab, rows.size()/1024.0/1024.0, ggml_backend_buft_name(buft));
+
+    std::vector<ggml_backend_buffer_ptr> buffers;
+    buffers.emplace_back(std::move(buffer));
+    pimpl->ctxs_bufs.emplace_back(std::move(ctx), std::move(buffers));
 }
 
 void llama_model_base::create_hadamard_tensors() {
@@ -2731,6 +2811,7 @@ llama_model_params llama_model_default_params() {
         /*.progress_callback           =*/ nullptr,
         /*.progress_callback_user_data =*/ nullptr,
         /*.kv_overrides                =*/ nullptr,
+        /*.mtp_draft_vocab             =*/ nullptr,
         /*.vocab_only                  =*/ false,
         /*.use_mmap                    =*/ true,
         /*.mmap_huge                   =*/ false,

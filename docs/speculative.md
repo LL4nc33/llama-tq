@@ -223,6 +223,11 @@ gains the most, at long context draft max 3. One GPU, Gemma 4 12B and Qwen3.6-35
   activation-sum fix of [2026-10-21](../CHANGELOG.md#2026-10-21)): on Gemma 4 12B with draft max 7 faster on prose and
   rewrites (+11 %) and within 2 % on code, on Qwen3.8-27B with draft max 3 faster on all three prompts, on
   Qwen3.6-35B-A3B within ±5 %.
+- Smaller draft head (`--draft-vocab <token list>[:<count>]`, Qwen3.5/3.6/3.8 MTP): the draft scores only the
+  tokens of a list instead of the whole vocabulary, the target still verifies with the full head, so a draft of a token
+  outside the list is just a rejected draft. Make the list with `scripts/mtp-draft-vocab.py` from text like the expected
+  requests. A list of only the first token ids misses German, whose tokens sit at ids 151k-200k in the Qwen
+  vocabulary. Measurements: [benchmarks](benchmarks/README.md).
 
 - The MTP layer is loaded only with `--spec-type draft-mtp`; otherwise its memory stays free (856 MiB on Qwen3.6).
 - The draft context takes the target batch size and one output row per sequence, so MTP fits at 40k context with
