@@ -191,6 +191,54 @@ token in 28 ms and its assistant drafts in about 2 ms, so there longer drafts pa
 
 Reproduce: [scripts/eval](../../scripts/eval/README.md#mtp-one-gpu).
 
+## i-quant kernel on Turing, one GPU
+
+Qwen3.8-27B UD-IQ2_XXS (unsloth; IQ1_S, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS and IQ3_S matrices, Q3_K output) on one RTX 2060
+12 GB, `q8_0` KV cache, flash attention, build of 2026-11-27. The same binary runs with `GGML_CUDA_MMVQ_IQ_TURING=0`
+(the previous MMVQ / MMQ kernels) and `=1` (the kernel of 2026-11-24 for these types at 1 to 8 columns). The kernel is
+only used on Turing (sm_75); other GPUs keep the previous kernels and were not measured.
+
+Decode of 1 to 8 sequences (`llama-batched-bench -npp 128 -ntg 96 -npl 1,2,3,4,5,6,7,8`), total t/s, mean of 4 runs
+per kernel in the order off, on, on, off, off, on, on, off, the range in parentheses. A speculative verify step decodes
+the same way, one column per verified token:
+
+| Sequences | previous kernels | new kernel |
+|---:|---:|---:|
+| 1 | 15.4 (15.1–16.1) | 27.4 (27.1–27.8) |
+| 2 | 27.9 (27.4–29.3) | 48.9 (48.0–49.8) |
+| 3 | 34.5 (33.9–36.1) | 64.1 (63.1–65.4) |
+| 4 | 40.2 (39.6–41.8) | 77.3 (76.3–79.0) |
+| 5 | 47.6 (46.9–49.4) | 86.1 (85.0–87.8) |
+| 6 | 56.6 (56.0–58.3) | 94.1 (92.8–96.1) |
+| 7 | 65.0 (64.4–66.6) | 97.1 (96.0–99.3) |
+| 8 | 73.1 (72.4–74.9) | 101.4 (100.1–103.6) |
+
+KL divergence of the decode path against the previous kernels at 512-token batches (wikitext-2, 40 chunks of 512
+tokens, flash attention off, `-ub 1`, `3`, `6` so that the matrix-vector kernels run): 1 column 0.000449 ± 0.000011 (previous) and 0.000474 ±
+0.000015 (new), 3 columns 0.000479 ± 0.000016 and 0.000491 ± 0.000023, 6 columns 0.000465 ± 0.000018 and 0.000471 ±
+0.000019; same top token 98.8–99.0 % in all six. The kernel computes the integer part of each 32-weight piece as the
+generic one; only the fp32 summation order differs.
+
+MTP on the same GPU (`mtp-bench.py` as in [MTP, one GPU](#mtp-one-gpu), 450 tokens, one slot, 32k context, draft max 5,
+`LLAMA_MTP_DECAY=1.0`, configurations in the order A, B, C, C, B, A, the two rounds of each agree within 0.2 t/s). The
+unsloth file has no MTP layer; the one of the UD-Q4_K_M file of the same model was added to it. `--draft-vocab` lets
+the draft score 49500 of the 248320 tokens ([speculative.md](../speculative.md#draft_mtp-guidance)); the target still
+verifies with the full head. Decode in t/s, accepted share of the drafted tokens in parentheses:
+
+| Configuration | prose | code | rewrite |
+|---|---:|---:|---:|
+| A, previous kernels | 19.9 (77 %) | 31.3 (84 %) | 26.9 (82 %) |
+| B, new kernel | 31.6 (77 %) | 48.1 (84 %) | 42.2 (80 %) |
+| C, new kernel and `--draft-vocab` | 36.3 (73 %) | 57.0 (85 %) | 48.8 (81 %) |
+
+For comparison, the 4-bit model on two RTX 2060 with `-sm tensor` and bf16 reached 35.5 / 57.7 / 48.2 t/s with draft
+max 5 ([Speculative decoding, two GPUs](#speculative-decoding-two-gpus), 2026-10-29, 8k context and 300 tokens, so not
+the same setup). One GPU with the 2-bit file is now
+about as fast as two with the 4-bit file, but the 2-bit file is clearly less accurate: KL divergence 0.234 against
+UD-Q4_K_M, perplexity +12 % (wikitext-2, 10 chunks of 2048 tokens, 2026-11-23).
+
+Reproduce: [scripts/eval](../../scripts/eval/README.md#i-quant-kernel-on-turing-one-gpu).
+
 ## Speculative decoding, two GPUs
 
 Qwen3.6-35B-A3B Q4_K_M on two RTX 2060, `llama-server`, `q8_0` KV unless noted. MTP (`--spec-type draft-mtp`, setup in

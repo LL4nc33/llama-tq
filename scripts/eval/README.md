@@ -182,6 +182,38 @@ carries its MTP layer. Upstream (`23b0202`, built as in [Against upstream](#agai
 $M/Qwen_Qwen3.6-35B-A3B-IQ2_XXS.gguf -ngl 99 -fa 1 -ctk q8_0 -ctv q8_0 -p 1,2,4,8 -n 0 -r 5 -o jsonl` alternated
 with upstream (fork, upstream, fork, upstream); the time per batch is `avg_ns` of each line.
 
+## i-quant kernel on Turing, one GPU
+
+[benchmarks, i-quant kernel on Turing, one GPU](../../docs/benchmarks/README.md#i-quant-kernel-on-turing-one-gpu).
+`GGML_CUDA_MMVQ_IQ_TURING=0` selects the previous kernels in the same binary; run it alternated with `=1`:
+
+```bash
+M=models/Qwen3.8-27B-UD-IQ2_XXS.gguf
+for on in 0 1 1 0 0 1 1 0; do
+  GGML_CUDA_MMVQ_IQ_TURING=$on build/bin/llama-batched-bench -m $M -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -t 4 -c 4096 \
+    -npp 128 -ntg 96 -npl 1,2,3,4,5,6,7,8
+done
+# KL divergence of the decode path: base with the previous kernels at 512-token batches, then -ub 1 / 3 / 6
+W=wikitext-2-raw/wiki.test.raw
+GGML_CUDA_MMVQ_IQ_TURING=0 build/bin/llama-perplexity -m $M -f $W -c 512 -b 512 -ub 512 --chunks 40 -ngl 99 -fa off \
+  --kl-divergence-base base.kld
+for on in 0 1; do for ub in 1 3 6; do
+  GGML_CUDA_MMVQ_IQ_TURING=$on build/bin/llama-perplexity -m $M -f $W -c 512 -b 512 -ub $ub --chunks 40 -ngl 99 -fa off \
+    --kl-divergence-base base.kld --kl-divergence
+done; done
+# MTP: the file with the MTP layer added, one server per configuration (A, B, C, C, B, A)
+S="build/bin/llama-server -m models/Qwen3.8-27B-UD-IQ2_XXS-mtp.gguf -ngl 99 -fa on -np 1 -c 32768 -ctk q8_0 -ctv q8_0 \
+  --spec-type draft-mtp --draft-max 5 --jinja --reasoning off --host 127.0.0.1 --port 8899"
+GGML_CUDA_MMVQ_IQ_TURING=0 LLAMA_MTP_DECAY=1.0 $S &                                  # A
+GGML_CUDA_MMVQ_IQ_TURING=1 LLAMA_MTP_DECAY=1.0 $S &                                  # B
+GGML_CUDA_MMVQ_IQ_TURING=1 LLAMA_MTP_DECAY=1.0 $S --draft-vocab draft-vocab.txt &    # C
+python3 scripts/eval/retrieval.py health --url http://127.0.0.1:8899
+python3 scripts/eval/mtp-bench.py --url http://127.0.0.1:8899; kill %1
+```
+
+The token list comes from `scripts/mtp-draft-vocab.py` (all ids below 24576, the control tokens and the tokens of a
+corpus of model answers, wikitext, German text and code by frequency).
+
 ## Speculative decoding, two GPUs
 
 [benchmarks, Speculative decoding, two GPUs](../../docs/benchmarks/README.md#speculative-decoding-two-gpus).
