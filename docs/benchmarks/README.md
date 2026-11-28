@@ -191,6 +191,45 @@ token in 28 ms and its assistant drafts in about 2 ms, so there longer drafts pa
 
 Reproduce: [scripts/eval](../../scripts/eval/README.md#mtp-one-gpu).
 
+## KV cache types against `q4_0`, one GPU
+
+Accuracy and decode speed of the same K/V pairs on three models, one RTX 2060 12 GB, 2026-11-27. KL divergence
+against an f16 cache of the same build (`llama-perplexity`, 40 chunks of 512 tokens, `-fa on`, the cache quantized
+during prefill with `--no-tq-deferred-k --no-tq-deferred-v`); Qwen3-4B on wikitext-2, the two chat models on answers
+they wrote themselves with an f16 cache ([scripts/kld-gen-text.py](../../scripts/kld-gen-text.py), as in
+[turboquant.md](../turboquant.md#accuracy)). Decode `llama-bench -fa 1 -n 64 -d 0,32768 -r 2`, the pairs run forwards
+and then backwards, mean of both rounds (they agree within 1.6 t/s on Qwen3-4B and 0.4 t/s on the other two).
+
+| K / V | bpw | Qwen3-4B Q4_K_M | Gemma 4 12B Q4_K_M | Qwen3.8-27B UD-IQ2_XXS |
+|---|---:|---:|---:|---:|
+| f16 / f16 | 16 | 0 · 94.3 / 37.5 | 0 · 36.3 / 32.1 | 0 · 27.2 / 22.6 |
+| `q8_0` / `q8_0` | 8.5 | 0.00079 · 92.0 / 43.8 | 0.155 · 35.3 / 30.4 | 0.00032 · 27.1 / 22.8 |
+| `q8_0` / `vtq3` | 5.9 | 0.0072 · 78.8 / 38.1 | 0.80 · 32.1 / 24.9 | 0.0023 · 26.2 / 14.7 |
+| `ktq4_1` / `vtq4_1` | 5.0 | 0.022 · 89.5 / 45.8 | 0.58 · 35.0 / 29.5 | 0.0017 · 26.9 / 22.7 |
+| `ktq4` / `vtq4` | 4.6 | **0.0063** · 78.1 / 29.8 | **0.51** · 27.6 / 17.8 | **0.0012** · 26.2 / 14.4 |
+| `q4_0` / `q4_0` | 4.5 | 0.031 · 91.6 / 49.8 | 0.56 · 35.5 / 29.4 | 0.0021 · 27.1 / 23.1 |
+| `ktq3_1` / `vtq3_1` | 4.25 | 0.079 · 89.2 / 43.7 | 0.97 · 35.1 / 29.1 | 0.0061 · 26.8 / 22.4 |
+| `ktq3` / `vtq3` | 3.6 | 0.022 · 77.4 / 29.8 | 0.85 · 27.6 / 17.8 | 0.0037 · 26.1 / 14.4 |
+| `ktq3` / `vtq2` | 3.1 | 0.040 · 76.8 / 29.7 | 1.99 · 27.4 / 17.8 | 0.010 · 25.9 / 13.7 |
+| `ktq2` / `vtq2` | 2.6 | 0.088 · 76.2 / 29.6 | 2.04 · 27.2 / 17.5 | 0.014 · 26.1 / 14.2 |
+
+Each cell: KL divergence · decode on an empty cache / at 32k context in t/s.
+
+- `ktq4` / `vtq4` is more accurate than `q4_0` on all three models at about the same size (4.6 against 4.5 bpw): a
+  fifth of its divergence on Qwen3-4B, a little over half on Qwen3.8-27B, 9 % less on Gemma 4. It decodes slower: the
+  trellis cache is read more slowly, at 32k 36-40 % below `q4_0`.
+- `ktq4_1` / `vtq4_1` decodes like `q4_0` and is more accurate on Qwen3-4B and Qwen3.8-27B, equal on Gemma 4, at 5.0
+  bpw.
+- `ktq3` / `vtq3` (3.6 bpw) matches `ktq4_1` / `vtq4_1` on Qwen3-4B only; on Gemma 4 and Qwen3.8-27B it is less
+  accurate than `q4_0`. The 2-bit pair is 3 to 7 times the divergence of `q4_0`.
+- Gemma 4 reacts to every change of its attention numbers (`q8_0` already 0.155; flash attention off against on 0.15,
+  see [turboquant.md](../turboquant.md#accuracy)); its share of unchanged top tokens is the better guide there
+  (f16 → `q4_0` 76 %, `ktq4` / `vtq4` 78 %).
+- On the 2-bit Qwen3.8-27B file the cache matters little next to the weights: the weights cost 0.234 against
+  UD-Q4_K_M ([i-quant kernel on Turing](#i-quant-kernel-on-turing-one-gpu)), `ktq2` / `vtq2` adds 0.014.
+
+Reproduce: [scripts/eval](../../scripts/eval/README.md#kv-cache-types-against-q4_0-one-gpu).
+
 ## i-quant kernel on Turing, one GPU
 
 Qwen3.8-27B UD-IQ2_XXS (unsloth; IQ1_S, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS and IQ3_S matrices, Q3_K output) on one RTX 2060

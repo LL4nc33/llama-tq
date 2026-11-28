@@ -182,6 +182,26 @@ carries its MTP layer. Upstream (`23b0202`, built as in [Against upstream](#agai
 $M/Qwen_Qwen3.6-35B-A3B-IQ2_XXS.gguf -ngl 99 -fa 1 -ctk q8_0 -ctv q8_0 -p 1,2,4,8 -n 0 -r 5 -o jsonl` alternated
 with upstream (fork, upstream, fork, upstream); the time per batch is `avg_ns` of each line.
 
+## KV cache types against q4_0, one GPU
+
+[benchmarks, KV cache types against q4_0, one GPU](../../docs/benchmarks/README.md#kv-cache-types-against-q4_0-one-gpu).
+For the chat models write the text first with an f16 cache (`llama-server -m M -ngl 99 -fa on -c 8192 --jinja
+--reasoning off --port 8896`, then `python3 scripts/kld-gen-text.py 8896 text.txt`); Qwen3-4B takes
+`wikitext-2-raw/wiki.test.raw`:
+
+```bash
+PAIRS="f16/f16 q8_0/q8_0 q4_0/q4_0 ktq4_1/vtq4_1 ktq3_1/vtq3_1 ktq4/vtq4 ktq3/vtq3 ktq2/vtq2 q8_0/vtq3 ktq3/vtq2"
+P="build/bin/llama-perplexity -m $M -f text.txt -c 512 -b 512 --chunks 40 -ngl 99 -fa on"
+$P --kl-divergence-base base.kld
+for p in $PAIRS; do
+  $P -ctk ${p%/*} -ctv ${p#*/} --no-tq-deferred-k --no-tq-deferred-v --kl-divergence-base base.kld --kl-divergence
+done
+# decode: the pairs forwards, then backwards
+for p in $PAIRS $(echo $PAIRS | tr " " "\n" | tac); do
+  build/bin/llama-bench -m $M -ngl 99 -fa 1 -t 4 -ctk ${p%/*} -ctv ${p#*/} -p 0 -n 64 -d 0,32768 -r 2
+done
+```
+
 ## i-quant kernel on Turing, one GPU
 
 [benchmarks, i-quant kernel on Turing, one GPU](../../docs/benchmarks/README.md#i-quant-kernel-on-turing-one-gpu).
