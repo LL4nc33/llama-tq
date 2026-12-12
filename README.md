@@ -104,6 +104,17 @@ More models: [benchmarks](docs/benchmarks/README.md#against-upstream-two-gpus).
   slower: Vulkan about 1.2 times the time of CUDA on the same GPU, the CPU far more. Vulkan is tested on NVIDIA GPUs
   only. What each backend has passed: [status](docs/status.md).
 
+## Help wanted
+
+llama-tq is developed and measured on two RTX 2060. Numbers from other hardware help most: AMD and Intel GPUs (Vulkan),
+newer NVIDIA cards (RTX 30, 40 and 50) and large CPUs. A short script measures a fixed set and prints a report to paste
+into a [benchmark report](https://github.com/LL4nc33/llama-tq/issues/new?template=benchmark-report.yml):
+
+- Linux: `scripts/bench-report.sh -b path/to/bin` ([script](scripts/bench-report.sh))
+- Windows: `powershell -ExecutionPolicy Bypass -File scripts\bench-report.ps1 -BinDir path\to\bin` ([script](scripts/bench-report.ps1))
+
+It downloads two small models (3.3 GB) once and takes a few minutes; the report holds no host name, user name or path.
+
 ## Documentation
 
 - [Models and setups](docs/models.md), [benchmarks](docs/benchmarks/README.md), [changelog](CHANGELOG.md),

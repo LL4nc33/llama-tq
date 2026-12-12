@@ -1,0 +1,35 @@
+name: Benchmark report
+description: Results of scripts/bench-report on your hardware
+title: "Benchmark report: <GPU or CPU>"
+labels: ["benchmark"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for measuring llama-tq on your hardware. Run the script and paste its output below:
+
+        - Linux: `scripts/bench-report.sh` (or `scripts/bench-report.sh -b path/to/bin`)
+        - Windows: `powershell -ExecutionPolicy Bypass -File scripts\bench-report.ps1`
+
+        The report holds no host name, user name or path.
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: The Markdown block the script prints, unchanged.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything unusual
+      description: Optional. Errors, crashes, wrong output, a run marked "failed", much slower numbers than expected.
+    validations:
+      required: false
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup details
+      description: Optional. How you built or installed llama-tq (release archive, build flags), power limits, a laptop, other programs on the GPU.
+    validations:
+      required: false
