@@ -8,6 +8,8 @@
 [![Release](https://img.shields.io/github/v/release/LL4nc33/llama-tq?color=brightgreen)](https://github.com/LL4nc33/llama-tq/releases)
 [![Upstream](https://img.shields.io/badge/upstream-llama.cpp-orange)](https://github.com/ggml-org/llama.cpp)
 
+![The web UI of llama-server, dark and light, with Qwen4-35B-A3B](docs/images/llama-tq-ui.png)
+
 </div>
 
 llama-tq runs and fine-tunes models on GPUs with 12 to 32 GB, with CUDA as the main backend and Vulkan and the CPU for
