@@ -5,6 +5,17 @@
 - **Vulkan with `-sm tensor`: prompt processing 2.4 times as fast** on two GPUs with a mixture of experts model (Qwen4-35B-A3B,
   two RTX 2060: 920 instead of 384 t/s, decoding 44.8 instead of 39.7 t/s). The all-reduce now runs after the experts'
   outputs are summed, as it already did with CUDA, instead of on every expert's output.
+- **Longer contexts on one GPU for Qwen4-35B-A3B.** The indexer cache of the sparse attention follows a quantized
+  attention cache in `q8_0` (before: always f16, as large as the attention cache itself): 680 instead of about 1280 MiB
+  at 256k, perplexity and the long-context needle tests unchanged. 512k now fits one RTX 2060 12 GB.
+- **CPU: AVX2 dequantization of MXFP4 weights** (contributed by Denis Konovalov): 1.5 to 3.3 times faster rows of gpt-oss
+  weights in the CPU ops that dequantize whole rows, which took about half of the CPU time of a gpt-oss LoRA run. It
+  runs in the CPU backend variants with AVX2; other CPUs keep the scalar code.
+- **Server:** a UI served with `--path` loads again when an API key is set (its files answered 401), and the tools of
+  a tools runtime over SSH or in a container resolve `~` and `~/…` in paths and in the working folder (the folder
+  picker of the UI answered "path does not exist or is not a directory: ~").
+- **Comparison with other engines** in the [benchmarks](docs/benchmarks/README.md#against-other-engines-two-gpus):
+  upstream llama.cpp, llama-tq and Strata on Qwen4-35B-A3B with the same model files, two RTX 2060 and one.
 
 ## 2026-12-11
 
