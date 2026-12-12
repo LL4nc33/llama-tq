@@ -27,7 +27,7 @@
 	];
 </script>
 
-<div class="space-y-6 text-sm">
+<div class="space-y-6 text-body-sm">
 	<SettingsGroup title={APP_NAME}>
 		<p class="text-muted-foreground">
 			A fork of llama.cpp for consumer GPUs: TurboQuant KV cache types, LoRA fine-tuning on quantized
