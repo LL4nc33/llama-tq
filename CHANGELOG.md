@@ -19,6 +19,11 @@
 - **Comparison with other engines** in the [benchmarks](docs/benchmarks/README.md#against-other-engines-two-gpus):
   upstream llama.cpp, llama-tq and Strata on Qwen4-35B-A3B with the same model files, two RTX 2060 and one.
 
+**Known issues**
+
+- GGUFs with the architecture `bienenelfe1` do not load yet: upstream llama.cpp renamed the Kolibri-1 architecture
+  (`kolibri1`) to `bienenelfe1` on 2026-12-10. GGUFs with `kolibri1` keep working.
+
 ## 2026-12-11
 
 - **Training on several GPUs: up to 3.6 times faster with CUDA.** The loss, the accuracy counts and the gradient of the

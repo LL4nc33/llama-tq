@@ -15,6 +15,14 @@ transform of the activations in front of every folded matmul (memoised when seve
 an input), applies the inverse after the token-embedding lookup, and handles a tied output head.
 Files without that metadata are unaffected.
 
+## Origin
+
+The formats and the models come from [Prism ML](https://huggingface.co/prism-ml): the `PQ2_0` and `PTQ1_0` packings,
+the Hadamard-folded ternary weights and the published GGUFs
+([prism-ml/Ternary-Bonsai-2-27B-gguf](https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf)), under the Apache-2.0
+license. llama-tq adds loading these GGUFs (the type definitions, the `*.hadamard.*` metadata and the activation
+transform in the graph) and the CUDA kernels described below.
+
 ## Running
 
 ```sh

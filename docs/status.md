@@ -39,8 +39,11 @@ State of 2026-12-11.
 
 ## CUDA training
 
-- [x] 13 architectures reach 100 % on the test task ([finetune.md](finetune.md)).
-- [x] Qwen4-35B-A3B trains on two 12 GB GPUs (100 % on the test task).
+The training scores here (exact match, or the answer contained in the reply) are measured on held-out examples
+that are not in the training data, partly asked in phrasings never trained ([finetune.md](finetune.md)).
+
+- [x] 13 architectures reach 100 % on the held-out test task ([finetune.md](finetune.md)).
+- [x] Qwen4-35B-A3B trains on two 12 GB GPUs (100 % on the held-out test task).
 - [x] LoRA on MoE experts, models larger than VRAM, flash attention backward, resume with optimizer state.
 - [x] Gated DeltaNet gradients checked against a reference after the fix of 2026-12-09 (Qwen3.5-0.8B, per tensor within
   1e-5).
@@ -90,7 +93,7 @@ State of 2026-12-11.
   Qwen3.5-0.8B follows the losses of CUDA.
 - [x] MoE models train (the softmax backward fix of 2026-12-08).
 - [x] LoRA training keeps the model memory-mapped: the base weights are not copied into private memory.
-- [x] Qwen4-35B-A3B trains on the CPU alone: the `klassen` task from 28 % to 100 % in one epoch (KL divergence to the
+- [x] Qwen4-35B-A3B trains on the CPU alone: the `klassen` task from 28 % to 100 % (held out) in one epoch (KL divergence to the
   base model 0.08, as with CUDA), 1.5 h on 84 threads of a Xeon E5-2699 v4 (2026-12-10).
 - [x] A model larger than 4B completes a run on the CPU (the Qwen4-35B-A3B run above, with evaluation and KL divergence).
 
@@ -130,10 +133,10 @@ State of 2026-12-11.
   softcap, sinks, F16 K/V); training keeps flash attention on.
 - [x] The Gated DeltaNet backward runs on the GPU for every head size of 16 to 128, also for heads smaller than the
   subgroup (adds within clusters; compared with the CPU in `test-backend-ops`, 2026-12-11).
-- [x] A complete run reaches the target: Qwen3.5-0.8B on the appointment task, 100 % exact match, the validation loss
+- [x] A complete run reaches the target: Qwen3.5-0.8B on the appointment task, 100 % exact match on held-out examples, the validation loss
   of the CUDA run ([finetune.md](finetune.md)).
 - [x] A MoE model trained to the end: Granite-3.1-1B-A400M (32 experts, LoRA on attention and experts) reaches 100 %
-  on two of the training tasks (classification, dialog over several turns), with the validation loss and the KL
+  (held out) on two of the training tasks (classification, dialog over several turns), with the validation loss and the KL
   divergence to the base model of the CUDA runs (2026-12-09). The first three losses follow the CPU within 4 %; per
   tensor the gradients differ by up to 28 %, about as much as the CPU and CUDA differ from each other (17 %), since
   close expert choices of the router tip with any change in the order of the arithmetic.
