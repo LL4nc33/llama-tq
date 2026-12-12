@@ -1986,7 +1986,7 @@ static void ggml_compute_forward_mul_mat_id_grad_b(
     const int64_t n_tokens = ids->ne[1];
     const int64_t n_used_b = dst->ne[1];
 
-    const ggml_to_float_t to_float = as->type == GGML_TYPE_F32 ? NULL : ggml_get_type_traits(as->type)->to_float;
+    const ggml_to_float_t to_float = as->type == GGML_TYPE_F32 ? NULL : ggml_cpu_get_to_float(as->type);
     GGML_ASSERT(as->type == GGML_TYPE_F32 || to_float != NULL);
 
     const int ith = params->ith;
@@ -2072,7 +2072,7 @@ static void ggml_compute_forward_quantize_dequantize_fake(
     void * my_scratch = (char *) params->wdata + (size_t) ith * row_size_q;
 
     const ggml_from_float_t  quant_fn   = ggml_get_type_traits_cpu(target)->from_float;
-    const ggml_to_float_t    dequant_fn = ggml_get_type_traits(target)->to_float;
+    const ggml_to_float_t    dequant_fn = ggml_cpu_get_to_float(target);
     GGML_ASSERT(quant_fn && dequant_fn);
 
     for (int64_t r = row_start; r < row_end; r++) {

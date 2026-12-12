@@ -757,6 +757,29 @@ void ggml_vec_dot_q4_1_q8_1(int n, float * GGML_RESTRICT s, size_t bs, const voi
 #endif
 }
 
+void ggml_cpu_dequantize_row_mxfp4(const void * GGML_RESTRICT vx, float * GGML_RESTRICT y, int64_t k) {
+    assert(k % QK_MXFP4 == 0);
+#if defined(__AVX2__)
+    const block_mxfp4 * GGML_RESTRICT x = (const block_mxfp4 *) vx;
+    // the 16 values of the 4-bit code as int8, looked up 16 bytes at a time; low nibbles are the first half of a block
+    const __m128i lut  = _mm_loadu_si128((const __m128i *) kvalues_mxfp4);
+    const __m128i mask = _mm_set1_epi8(15);
+    for (int64_t i = 0; i < k / QK_MXFP4; ++i) {
+        const __m128i packed = _mm_loadu_si128((const __m128i *) x[i].qs);
+        const __m128i lo = _mm_shuffle_epi8(lut, _mm_and_si128(packed, mask));
+        const __m128i hi = _mm_shuffle_epi8(lut, _mm_and_si128(_mm_srli_epi16(packed, 4), mask));
+        const __m256  d  = _mm256_set1_ps(GGML_E8M0_TO_FP32_HALF(x[i].e));
+        float * out = y + i*QK_MXFP4;
+        _mm256_storeu_ps(out +  0, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(lo)), d));
+        _mm256_storeu_ps(out +  8, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(lo, 8))), d));
+        _mm256_storeu_ps(out + 16, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(hi)), d));
+        _mm256_storeu_ps(out + 24, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(hi, 8))), d));
+    }
+#else
+    ggml_cpu_dequantize_row_mxfp4_generic(vx, y, k);
+#endif
+}
+
 void ggml_vec_dot_mxfp4_q8_0(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
     assert(nrc == 1);
     UNUSED(nrc);
