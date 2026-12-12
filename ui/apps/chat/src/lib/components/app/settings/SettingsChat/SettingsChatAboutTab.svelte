@@ -17,7 +17,7 @@
 		{
 			href: 'https://github.com/LL4nc33/llama-tq',
 			label: 'llama-tq',
-			note: 'this fork: TurboQuant KV cache, fine-tuning on quantized models, multi-GPU without P2P'
+			note: 'this fork: TurboQuant KV cache, LoRA fine-tuning on quantized models, tensor split without P2P'
 		},
 		{
 			href: 'https://github.com/ggml-org/llama.cpp',
@@ -30,8 +30,9 @@
 <div class="space-y-6 text-sm">
 	<SettingsGroup title={APP_NAME}>
 		<p class="text-muted-foreground">
-			A fork of llama.cpp for consumer NVIDIA GPUs. The server and this chat app come from upstream
-			llama.cpp.
+			A fork of llama.cpp for consumer GPUs: TurboQuant KV cache types, LoRA fine-tuning on quantized
+			models and tensor split without P2P, with CUDA, Vulkan and the CPU. The server and this chat app
+			come from upstream llama.cpp.
 		</p>
 		{#if modelsStore.props}
 			<p class="text-muted-foreground">

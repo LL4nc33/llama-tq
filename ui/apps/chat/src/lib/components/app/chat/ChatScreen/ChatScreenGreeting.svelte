@@ -44,9 +44,11 @@
 	class={[
 		'transition-opacity duration-300',
 		faded && 'opacity-0',
-		'pointer-events-none mb-4 hidden px-4 text-center text-balance',
+		'mb-4 hidden px-4 text-center text-balance',
 		isEmpty && 'md:mb-8 block!',
-		isEmpty && !faded && 'pointer-events-auto',
+		// one of the two only: with both classes, pointer-events-none wins in the stylesheet and the
+		// greeting never sees the pointer (the wordmark's hover)
+		isEmpty && !faded ? 'pointer-events-auto' : 'pointer-events-none',
 		// held just above the middle of a phone screen, so the form growing into its
 		// expanded editor never pushes it: it only fades. Its place is counted from the
 		// form's wrapper, which floats above the screen's bottom until it is a sheet

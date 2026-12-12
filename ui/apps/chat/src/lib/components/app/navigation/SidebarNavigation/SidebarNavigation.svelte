@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BrandLogo from '#lib/components/app/misc/BrandLogo.svelte';
 	import BrandWordmark from '#lib/components/app/misc/BrandWordmark.svelte';
 	import { Button } from '@ggml-org/llama-ui/ui/button';
 	import { PanelLeftClose, PanelLeftOpen, Search, Settings, SquarePen } from '@lucide/svelte';
@@ -14,7 +15,6 @@
 		DialogMcpServers,
 		DialogSearch,
 		DialogSettingsChat,
-		Logo,
 		ModelsManagerModelDrawer,
 		SettingsSheet,
 		SidebarNavigationActions,
@@ -667,7 +667,7 @@
 							? uiStore.isSidebarExpanded
 								? PanelLeftClose
 								: PanelLeftOpen
-							: Logo}
+							: BrandLogo}
 						iconSize="size-4.5 md:size-4"
 						onclick={!uiStore.isSidebarExpanded || isLogoToggle ? toggleExpandedMode : undefined}
 						size="lg"
