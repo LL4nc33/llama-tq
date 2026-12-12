@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_OUT_DIR = resolve(HERE, '..', 'static');
-
 /** The llama-tq pixel face, the favicon in light and dark mode alike: it brings its own colours. */
 const PIXEL_FACE = resolve(HERE, '..', 'src', 'lib', 'assets', 'brand', 'pixel-face.svg');
 

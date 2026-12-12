@@ -15,14 +15,19 @@
 
 <div>
 	{#if sub}
-		<h4 class={['mb-4 text-body', destructive ? 'text-destructive' : 'text-muted-foreground']}>
+		<!-- a group of a section: a quiet title over a card of rows, as in the phone's inset list -->
+		<h4 class={['inset-list-title mb-1.5', destructive && 'text-destructive']}>
 			{title}
 		</h4>
+
+		<section class="inset-list space-y-6 p-4">
+			{@render children()}
+		</section>
 	{:else}
 		<h3 class={['mb-6 text-body font-semibold', destructive && 'text-destructive']}>{title}</h3>
-	{/if}
 
-	<div class="space-y-6">
-		{@render children()}
-	</div>
+		<div class="space-y-6">
+			{@render children()}
+		</div>
+	{/if}
 </div>

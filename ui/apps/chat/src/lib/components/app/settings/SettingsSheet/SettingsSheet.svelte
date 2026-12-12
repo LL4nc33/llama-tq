@@ -21,8 +21,8 @@
 	import { RefreshCw, RotateCcw, SlidersHorizontal } from '@lucide/svelte';
 	import { SearchInput } from '#lib/components/app/index.ts';
 	import {
-		SettingsChatFieldsInset,
 		SettingsChatAboutTab,
+		SettingsChatFieldsInset,
 		SettingsChatImportExportTab,
 		SettingsChatMcpServersTab,
 		SettingsChatVoiceTab,
@@ -116,7 +116,8 @@
 	);
 	const dataSections = SETTINGS_CHAT_SECTIONS.filter(
 		(entry) =>
-			entry.slug === SETTINGS_SECTION_SLUGS.IMPORT_EXPORT || entry.slug === SETTINGS_SECTION_SLUGS.ABOUT
+			entry.slug === SETTINGS_SECTION_SLUGS.IMPORT_EXPORT ||
+			entry.slug === SETTINGS_SECTION_SLUGS.ABOUT
 	);
 	const mainSections = $derived([...mcpSections, ...dataSections]);
 
@@ -355,25 +356,31 @@
 	{@const isDark = theme === ColorMode.DARK}
 
 	{#if theme === ColorMode.SYSTEM}
-		<span class="absolute inset-0 bg-neutral-50"></span>
+		<span class="absolute inset-0 bg-[#f5efe6]"></span>
 
-		<span class="absolute inset-0 bg-neutral-900 [clip-path:polygon(100%_0,100%_100%,0_100%)]"
-		></span>
+		<span class="absolute inset-0 bg-[#1b1814] [clip-path:polygon(100%_0,100%_100%,0_100%)]"></span>
 	{:else}
-		<span class={['absolute inset-0', isDark ? 'bg-neutral-900' : 'bg-neutral-50']}></span>
+		<span class={['absolute inset-0', isDark ? 'bg-[#1b1814]' : 'bg-[#f5efe6]']}></span>
+		<!-- the user's bubble in its accent fill -->
+		<span
+			class={[
+				'absolute right-2.5 bottom-2.5 h-2.5 w-2/5 rounded-full',
+				isDark ? 'bg-[#2b3a22]' : 'bg-[#dde6d3]'
+			]}
+		></span>
 	{/if}
 
 	<span
 		class={[
 			'absolute top-2.5 left-2.5 h-1 w-1/2 rounded-full',
-			isDark ? 'bg-neutral-600' : 'bg-neutral-300'
+			isDark ? 'bg-[#5e564a]' : 'bg-[#dccfbc]'
 		]}
 	></span>
 
 	<span
 		class={[
 			'absolute top-5 left-2.5 h-1 w-1/3 rounded-full',
-			isDark ? 'bg-neutral-700' : 'bg-neutral-200'
+			isDark ? 'bg-[#3b352c]' : 'bg-[#e6dccd]'
 		]}
 	></span>
 {/snippet}

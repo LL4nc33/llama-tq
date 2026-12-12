@@ -1,6 +1,4 @@
 <script lang="ts">
-	import BrandLogo from '#lib/components/app/misc/BrandLogo.svelte';
-	import BrandWordmark from '#lib/components/app/misc/BrandWordmark.svelte';
 	import { Button } from '@ggml-org/llama-ui/ui/button';
 	import { PanelLeftClose, PanelLeftOpen, Search, Settings, SquarePen } from '@lucide/svelte';
 	import {
@@ -20,6 +18,8 @@
 		SidebarNavigationActions,
 		SidebarNavigationConversationList
 	} from '#lib/components/app/index.ts';
+	import BrandLogo from '#lib/components/app/misc/BrandLogo.svelte';
+	import BrandWordmark from '#lib/components/app/misc/BrandWordmark.svelte';
 	import {
 		ROUTES,
 		SIDEBAR_COLLAPSE_WIDTH,

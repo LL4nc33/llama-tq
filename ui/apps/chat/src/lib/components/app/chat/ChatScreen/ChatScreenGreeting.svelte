@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BrandLogo from '#lib/components/app/misc/BrandLogo.svelte';
 	import BrandWordmark from '#lib/components/app/misc/BrandWordmark.svelte';
 	import { CHAT_FORM_RESIZE_MS, CHAT_GREETING_ENTER_DELAY_MS } from '#lib/constants/index.ts';
 	import { serverStore } from '#lib/stores/index.ts';
@@ -63,6 +64,8 @@
 	]}
 >
 	<div style:transition-delay="{CHAT_GREETING_ENTER_DELAY_MS}ms" class={enterClass}>
+		<BrandLogo class="lt-greeting-logo mx-auto mb-4 size-16" />
+
 		<h1 class="mb-2 text-heading tracking-tight md:text-display"><BrandWordmark /></h1>
 
 		<p class="text-muted-foreground md:text-title md:font-normal">

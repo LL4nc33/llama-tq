@@ -5,7 +5,7 @@
 	let { class: className = '', style = '' }: { class?: string; style?: string } = $props();
 </script>
 
-<span class={['inline-block shrink-0', className]} {style} aria-hidden="true">{@html face}</span>
+<span aria-hidden="true" class={['inline-block shrink-0', className]} {style}>{@html face}</span>
 
 <style>
 	span :global(svg) {
