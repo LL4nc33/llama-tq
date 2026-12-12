@@ -1,5 +1,10 @@
 # llama-tq
 
+> [!IMPORTANT]
+> Development continues on the [`main`](https://github.com/LL4nc33/llama-tq/tree/main) branch, which is now the
+> default branch and carries the current releases. This `turboquant` branch stays as it is for existing forks and pull
+> requests and is no longer updated.
+
 <div align="center">
 
 <b>A llama.cpp fork for consumer NVIDIA GPUs: quantized KV cache types, LoRA fine-tuning on quantized models, tensor split without P2P</b>
