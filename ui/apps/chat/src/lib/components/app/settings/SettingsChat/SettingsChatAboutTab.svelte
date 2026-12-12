@@ -65,7 +65,7 @@
 		</p>
 		<a
 			class="inline-flex items-center gap-1 underline-offset-4 hover:underline"
-			href="https://github.com/LL4nc33/llama-tq/blob/turboquant/LICENSE"
+			href="https://github.com/LL4nc33/llama-tq/blob/main/LICENSE"
 			rel="noopener noreferrer"
 			target="_blank"
 		>
