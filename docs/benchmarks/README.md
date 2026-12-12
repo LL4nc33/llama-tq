@@ -1,6 +1,6 @@
 # Benchmarks
 
-Decode, prefill and speculative decoding speed per GPU and KV type (2026-10-09 to 2026-10-30, the date is given per
+Decode, prefill and speculative decoding speed per GPU and KV type (2026-10-09 to 2026-12-12, the date is given per
 table; most RTX 2060 tables are from the tree of 2026-10-29, the cloud GPU rows from 2026-10-09 to 2026-10-16). Accuracy,
 fine-tuning and per-model setups each have their own page (links at the end), so every number lives in one place. The own
 RTX 2060 numbers are measured in a virtual machine with GPU passthrough on Proxmox; passthrough can shift PCIe transfers
@@ -363,10 +363,10 @@ build of a round is 2-3 % faster.
 | Qwen3.8-27B Q4_K_M | 556 → 642 | 432 → 447 | 16.5 → 17.0 | 15.0 → 15.4 | 12.5 → 15.5 |
 
 Decode with a quantized KV cache at long context is where the fork is furthest ahead (its flash attention decode
-kernels read `q8_0` and the TurboQuant types directly): 1.24-2.2 times upstream at 32k. The hybrid models (Qwen3.6,
+kernels read `q8_0` and the TurboQuant types directly): 1.05-2.2 times upstream at 32k (1.05 on Gemma 4). The hybrid models (Qwen3.6,
 Qwen3.8) also decode faster on an empty cache (+3-7 %, recurrent states updated in place, matrix-vector kernels chosen
-by shape) and Qwen3.8-27B prefills 16 % faster. Every other cell is within 1 % of upstream (Gemma 4 prefill at 32k
--0.7 %, gpt-oss f16 decode at 32k -1 %; run-to-run spread on these GPUs is about 1 %).
+by shape) and Qwen3.8-27B prefills 16 % faster. Every other cell is within 2 % of upstream (Gemma 4 prefill at 32k
+-0.7 %, gpt-oss f16 decode at 32k -1 %, Qwen3-4B prefill +2 %; run-to-run spread on these GPUs is about 1 %).
 
 The fork's TurboQuant rows at 32k (same settings and run, one run per cell):
 
@@ -432,8 +432,8 @@ machine with GPU passthrough, 2026-12-12.
 Every engine reads the same model files: unsloth's `Qwen4-35B-A3B-UD-IQ4_XS` GGUF (32.0 GB, two shards; Strata reads
 them with `--gguf-dir` and writes its own prepared copy, in which it rounds 302 small tensors to bf16). Builds:
 upstream llama.cpp 8417ce4bcc (2026-12-12), llama-tq (release branch of 2026-12-12), Strata Terminal 0.1.78 with its
-CUDA 13 engine 0.1.77. Basalt is not in the table: it needs a Blackwell GPU (CUDA 13, `sm_120`; a community fork targets
-Ada), there is no build for Turing.
+CUDA 13 engine 0.1.77. Basalt is not in the table: the version tried is built for Blackwell GPUs (CUDA 13, `sm_120`)
+and did not run on the RTX 2060.
 
 Measured on the client over the OpenAI streaming API (one script for all engines): a German story request and a Python
 code request, temperature 0, 256 generated tokens, thinking off, one slot, 32k context. "7k" and "27k" put 6861 or
@@ -495,11 +495,11 @@ What this shows:
   1600-1670 t/s, llama-tq at 1024 (`-sm tensor`) or 1237 (`-sm layer`). Upstream gained several prefill changes for this
   model family after 2026-12-04 (sparse attention over K/V row lists, the per-layer embedding convolution, fused
   hyper-connection and Gated DeltaNet ops, stream-k tiles) that llama-tq does not have yet; on 2026-12-09 llama-tq was
-  on par with the upstream of 2026-12-04. Strata answers a short request fastest (0.07 s to the first token).
+  on par with the upstream of 2026-12-04. First token of a short request: Strata 0.07 s, llama-tq 0.17 s, upstream 0.23 s.
 - Quality: all three are within the spread of one run per engine (a single answer moves the overall score by 0.01 to
   0.03); the differences are single tests (honesty: invented facts, one generated app each).
-- Strata turns its MTP drafting on by itself once its draft layer is installed, also with `"drafting": "off"` and
-  `--spec 0`; its rows without speculative decoding were measured with the draft layer removed.
+- In this setup Strata 0.1.78 drafted with its MTP layer whenever the layer was installed, also with `"drafting": "off"`
+  and `--spec 0`; its rows without speculative decoding were measured with the draft layer removed.
 
 ### One RTX 2060
 

@@ -9,4 +9,4 @@ For llama-tq specific work (TurboQuant KV cache, fine-tuning on quantized models
 - follow the upstream [coding guidelines](https://github.com/ggml-org/llama.cpp/blob/master/CONTRIBUTING.md#coding-guidelines);
 - kernels and graph changes need a test (`test-backend-ops`, a dedicated test, a gradient comparison against the
   CPU backend, or perplexity / KL divergence against f16) and before/after numbers for performance claims;
-- one topic per pull request, commit messages in English.
+- one topic per pull request, commit messages in English; pull requests go to the `main` branch.

@@ -16,7 +16,9 @@ param(
     [switch]$SmallOnly,
     [switch]$DetectOnly
 )
-$ErrorActionPreference = "Stop"
+# native tools (llama-bench, nvidia-smi, git) write logs to stderr: in Windows PowerShell 5.1 a "Stop" preference
+# would turn those into terminating errors, so errors are handled where they matter
+$ErrorActionPreference = "Continue"
 
 $Small  = @{ Repo = "unsloth/Qwen3.5-0.8B-GGUF";           File = "Qwen3.5-0.8B-Q8_0.gguf" }
 $Medium = @{ Repo = "unsloth/Qwen3-4B-Instruct-2507-GGUF"; File = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf" }
@@ -32,7 +34,8 @@ foreach ($d in $candidates) {
     if ($d -and (Test-Path (Join-Path $d "llama-bench.exe"))) { $Bench = (Resolve-Path (Join-Path $d "llama-bench.exe")).Path; break }
 }
 if (-not $Bench -and -not $DetectOnly) {
-    Write-Error "llama-bench.exe not found: build llama-tq, then pass its directory with -BinDir"
+    Write-Host "llama-bench.exe not found: build llama-tq, then pass its directory with -BinDir"
+    exit 1
 }
 
 # --- system ---------------------------------------------------------------------------------------------------------
@@ -67,7 +70,7 @@ function Get-Model($m) {
         New-Item -ItemType Directory -Force -Path $Cache | Out-Null
         Write-Host "downloading $($m.File) from huggingface.co/$($m.Repo) ..."
         $ProgressPreference = "SilentlyContinue"
-        Invoke-WebRequest -Uri "https://huggingface.co/$($m.Repo)/resolve/main/$($m.File)" -OutFile "$out.part"
+        Invoke-WebRequest -Uri "https://huggingface.co/$($m.Repo)/resolve/main/$($m.File)" -OutFile "$out.part" -ErrorAction Stop
         Move-Item -Force "$out.part" $out
     }
     return $out

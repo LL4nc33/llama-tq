@@ -7,9 +7,9 @@
 #   - Apple Silicon (via MoltenVK)
 #   - NVIDIA (via the proprietary Vulkan ICD)
 #
-# Caveat: the TurboQuant KV cache types (KTQ*/VTQ*) are CUDA-only.
-# Vulkan builds silently fall back to F16 KV; CUDA remains the primary
-# path for KV-quant deployments. See docs/vulkan.md for the full status
+# The TurboQuant KV cache types (KTQ*/VTQ*) run on Vulkan too; CUDA is
+# the main backend and decodes faster on the GPUs measured so far. See
+# docs/vulkan.md for the full status
 # matrix and tuning knobs.
 #
 # Required system packages (Ubuntu/Debian, distro shaderc — for best perf

@@ -2,7 +2,7 @@
 
 The scripts behind the measured tables in [docs/benchmarks/README.md](../../docs/benchmarks/README.md) and
 [docs/turboquant.md](../../docs/turboquant.md). Each section below names a table and gives the commands that
-reproduce it. Python scripts use only the standard library; shell scripts need bash, coreutils and, for the GPU idle
+reproduce it. Python scripts use only the standard library (except `app-bench/`, which drives a browser with Playwright); shell scripts need bash, coreutils and, for the GPU idle
 wait, `nvidia-smi`.
 
 | Script | Measures |

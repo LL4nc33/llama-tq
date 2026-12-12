@@ -69,16 +69,16 @@ llama-tq, same machine, same prompts:
 | PQ2_0 | 1 | 32k | 22.6 t/s | 20.6 t/s | 326 t/s | 123 t/s |
 | PTQ1_0 + mmproj, `-ub 256` | 2 (layer split) | 200k | 36.3 t/s | 31.0 t/s | 307 t/s | 133 t/s |
 
-Through the same serving script both builds generate the same text; decode at short context is
-equal (36.1 vs 36.0 t/s), llama-tq is ahead at long context and on short prompts, the reference
-build on long prefills (348 vs 307 t/s at 27k). A 171k-token prompt fills in 19 minutes (152 t/s
+Through the same serving script (a separate run from the tables) both builds generate the same text; decode at short
+context is equal (36.1 vs 36.0 t/s), llama-tq decodes faster at long context, the reference build prefills long
+prompts faster (348 vs 307 t/s at 27k). A 171k-token prompt fills in 19 minutes (152 t/s
 averaged over the growing context) and decodes at 16 t/s afterwards.
 
 With 200k context and the vision projector, use `-ub 256`: at 512 the compute buffer (the KQ mask
 grows with context x ubatch) leaves the vision encoder no room on the first GPU.
 
-Decode is bound by memory bandwidth: the PTQ1_0 mat-vec reads the 5.95 GB of weights at about
-290 GB/s of the RTX 2060's 336 GB/s. A presence penalty costs noticeable CPU time per token with a
+Decode is bound by memory bandwidth: the PTQ1_0 mat-vec kernel alone reads the weights at about 290 GB/s of the
+RTX 2060's 336 GB/s (the rest of a token's time goes to the other operations). A presence penalty costs noticeable CPU time per token with a
 248k vocabulary (about 2 t/s here).
 
 ## Tensor split (`-sm tensor`)

@@ -21,14 +21,14 @@ of the models this fork adds (Qwen4).
 
 | GPU class                  | CUDA vs Vulkan |
 |----------------------------|----------------|
-| **RTX 2060 (Turing)**      | measured: CUDA leads by 7-18 % on decode, Vulkan by 3-4 % on prompt processing (table below) |
+| **RTX 2060 (Turing)**      | measured: CUDA leads by 7-18 % on decode on one GPU (25 % with Qwen4-35B-A3B on two, [status](status.md#vulkan-inference)), Vulkan by 3-4 % on prompt processing (table below) |
 | Other NVIDIA generations   | not measured with this fork |
-| AMD, Intel Arc             | no CUDA path; Vulkan (or ROCm/SYCL) is the only GPU option |
-| Apple Silicon              | the Metal backend is usually the better choice |
+| AMD, Intel Arc             | no CUDA path; Vulkan, ROCm or SYCL are the GPU options |
+| Apple Silicon              | Metal is upstream code; this fork has not measured it |
 
-The Turing CUDA edge is structural — CUDA's IQ-quant mat-vec path has
+The Turing CUDA edge comes from CUDA's IQ-quant mat-vec path, which has
 multi-year tuning that the Vulkan path doesn't have a direct equivalent
-for. TG on IQ-quants is memory-bandwidth-bound (~80% SoL); further closing
+for yet. TG on IQ-quants is memory-bandwidth-bound (~80% SoL); further closing
 the gap requires a DP4A MMVQ shader for IQ2 (sign-flip makes packed-int-dot
 non-trivial).
 
@@ -111,13 +111,13 @@ dependent on the modern shaderc — if any of them say `0` or
 To restrict to one GPU:
 
 ```bash
-./build-vulkan/bin/llama-bench -m model.gguf -ngl 99 -mg 0 -p 256 -n 64
+GGML_VK_VISIBLE_DEVICES=0 ./build-vulkan/bin/llama-bench -m model.gguf -ngl 99 -p 256 -n 64
 ```
 
 ## Caveats
 
-- Fine-tuning follows the losses of the CPU and CUDA and is about 1.23 times slower than CUDA on the same GPU; every
-  backward op runs on the GPU. Products with f32 operands (LoRA matrices, gradients) run in f32 since 2026-12-09; on
+- Fine-tuning follows the losses of the CPU and CUDA and takes 1.23 to 1.8 times the time of CUDA on the same GPU
+  (Qwen3.5-0.8B, Granite-4.0-H-350M); the backward ops of the tested models run on the GPU. Products with f32 operands (LoRA matrices, gradients) run in f32 since 2026-12-09; on
   MoE models the first steps differed from the CPU by a few percent before that ([fine-tuning](finetune.md#known-issues)).
 - `-sm tensor` sums the partial results of the GPUs through host memory (since 2026-12-11; before, every sum went
   through the generic copies of the scheduler). Qwen4-35B-A3B on two RTX 2060, prompt 512 / decoding: 920 / 44.8 t/s

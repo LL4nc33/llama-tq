@@ -38,13 +38,13 @@ A checklist per backend, with the test behind every item: [status.md](docs/statu
 
 | | State | Tested on |
 |---|---|---|
-| **CUDA** | main backend, kernels tuned on Turing | 2× RTX 2060 (own); RTX 3060, 3090, A40, 4060 Ti, 4090, 5060, 5090 and PRO 6000 on rented cloud GPUs |
+| **CUDA** | main backend, kernels tuned on Turing | 2× RTX 2060 (own); RTX 3060, 3090, A40, 4060 Ti, 4090, 5090 and PRO 6000 on rented cloud GPUs |
 | **Vulkan** | upstream backend with the TurboQuant types and the Qwen4 ops | RTX 2060 (own), RTX 3060 (cloud); AMD and Intel untested |
 | **Metal** | upstream code, not built or tested by this fork | – |
 | **CPU** | upstream backend; the `ktq*_1` / `vtq*_1` types decode as fast as `q8_0`, the trellis and `_3s` types 29 % slower | x86-64 |
 | **TurboQuant KV cache** | CUDA (sm_75 and newer) and Vulkan | Qwen3-4B, Gemma 4 12B, Qwen3.8-27B, Qwen4-35B-A3B and the models in [models.md](docs/models.md) |
 | **Tensor split without P2P** | CUDA (faster than `-sm layer` on Qwen4-35B-A3B); Vulkan: prompt as fast as `-sm layer`, decoding slower | dense 27B models and Qwen4-35B-A3B on 2× RTX 2060 |
-| **LoRA training** | experimental; every new architecture needs its backward ops checked | CUDA: 13 architectures and Qwen4-35B-A3B on one task; CPU: Qwen3.5-0.8B and Qwen4-35B-A3B (one epoch to 100 %); Vulkan: Qwen3.5-0.8B and a MoE model to 100 %, about 1.2 times the time of CUDA |
+| **LoRA training** | experimental; every new architecture needs its backward ops checked | CUDA: 13 architectures and Qwen4-35B-A3B on one task; CPU: Qwen3.5-0.8B and Qwen4-35B-A3B (one epoch to 100 %); Vulkan: Qwen3.5-0.8B and a MoE model to 100 %, 1.2 to 1.8 times the time of CUDA |
 
 ## Quick start
 
@@ -59,7 +59,8 @@ Accurate 8-bit KV cache:
 llama-server -m model.gguf -ngl 99 -fa on -ctk q8_0 -ctv q8_0
 ```
 
-More context: 4.6 bpw, more accurate than `q4_0` (`ktq2` / `vtq2` go down to 2.6 bpw):
+More context: 4.6 bpw, more accurate than `q4_0` on the models measured but decodes slower (`ktq2` / `vtq2` go down to
+2.6 bpw and lose accuracy):
 
 ```sh
 llama-server -m model.gguf -ngl 99 -fa on -ctk ktq4 -ctv vtq4
@@ -94,15 +95,15 @@ More models: [benchmarks](docs/benchmarks/README.md#against-upstream-two-gpus).
   `vtq*_1`), but decode 12-34 % slower ([benchmarks](docs/benchmarks/README.md#trellis-and-codebook-types-two-gpus)).
 - The TurboQuant kernels are written for CUDA, Vulkan and the CPU; on the CPU the trellis and `_3s` types decode 29 %
   slower than `q8_0` at 4k context ([numbers](docs/turboquant.md); the `ktq*_1` / `vtq*_1` types are as fast as
-  `q8_0`), other backends (Metal, ROCm, SYCL) use the upstream KV types. On an RTX 2060 the Vulkan build decodes 8 %
-  (Qwen3-4B) to 26 % (Qwen4-35B-A3B) slower than CUDA.
+  `q8_0`), other backends (Metal, ROCm, SYCL) use the upstream KV types. On an RTX 2060 the Vulkan build decodes 7 %
+  (Qwen3-4B) to 18 % (Qwen4-35B-A3B) slower than CUDA, on two RTX 2060 25 % (Qwen4-35B-A3B, `-sm layer`).
 - GGUFs with the architecture `bienenelfe1` (Kolibri-1 under the name upstream llama.cpp gives it since 2026-12-10) do
   not load yet; GGUFs with `kolibri1` do.
 - Long prompts prefill slower than current upstream on Qwen4-35B-A3B (27k tokens on two RTX 2060: 1024-1237 against
   1666 t/s): upstream's prefill changes for this model of December are not in this fork yet.
 - Fine-tuning is tested most with CUDA (13 architectures, Qwen4-35B-A3B on two 12 GB GPUs). CPU and Vulkan reach the
   same result (Qwen3.5-0.8B 100 % on the appointment task; Vulkan also a MoE model, the CPU Qwen4-35B-A3B) but are
-  slower: Vulkan about 1.2 times the time of CUDA on the same GPU, the CPU far more. Vulkan is tested on NVIDIA GPUs
+  slower: Vulkan 1.2 to 1.8 times the time of CUDA on the same GPU (Qwen3.5-0.8B, Granite-4.0-H-350M), the CPU far more. Vulkan is tested on NVIDIA GPUs
   only. What each backend has passed: [status](docs/status.md).
 
 ## Help wanted

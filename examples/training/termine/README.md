@@ -1,8 +1,8 @@
 # Appointment extraction task (evaluation of llama-finetune)
 
 A small, fully synthetic and reproducible task used to check that LoRA training on quantized GGUF models learns a new
-output format: extract an appointment from a German message into JSON with a fixed schema. No base model solves it
-without training (0 % exact match: own keys, own date/time formats, code fences), so the score measures what the
+output format: extract an appointment from a German message into JSON with a fixed schema. None of the tested base
+models solves it without training (0 % exact match: own keys, own date/time formats, code fences), so the score measures what the
 adapter learned. Results per model are in [docs/finetune.md](../../../docs/finetune.md).
 
 ## Data

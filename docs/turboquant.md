@@ -1,4 +1,4 @@
-# TurboQuant — KTQ/VTQ KV Cache Quantization for CUDA
+# TurboQuant — KTQ/VTQ KV Cache Quantization for CUDA, Vulkan and the CPU
 
 **Status (2026-10-16):** the short names `ktq2`-`ktq4` and `vtq2`-`vtq4` now select the trellis types (`ktq*_3s`,
 `vtq*_2s`), the most accurate type of each bit width; the number is the bits per value. They run on CUDA in the GQA and
@@ -144,10 +144,10 @@ RHT (shared sign pattern + FWHT) + Lloyd-Max codebook. Block stores normalizatio
 
 | Type   | enum | Index bits | bpw | Block | Notes |
 |--------|:---:|:---:|:---:|:---:|---|
-| `ktq1_1` | 45 | 1 | 2.5 | 10 B | extreme K compression |
-| `ktq2_1` | 42 | 2 | 3.5 | 14 B | maximum context |
-| `ktq3_1` | 43 | 3 | 4.5 | 18 B | balanced |
-| `ktq4_1` | 44 | 4 | 5.5 | 22 B | with `vtq4_1` V more accurate than `q4_0`/`q4_0` on Qwen3-4B (see Accuracy) |
+| `ktq1_1` | 103 | 1 | 2.5 | 10 B | extreme K compression |
+| `ktq2_1` | 100 | 2 | 3.5 | 14 B | maximum context |
+| `ktq3_1` | 101 | 3 | 4.5 | 18 B | balanced |
+| `ktq4_1` | 102 | 4 | 5.5 | 22 B | with `vtq4_1` V more accurate than `q4_0`/`q4_0` on Qwen3-4B (see Accuracy) |
 
 ### K-cache — trellis KTQ (`ktq*_3s`)
 
@@ -159,9 +159,9 @@ rotation and restores the outliers; Q·K dots the query with that row.
 
 | Type   | enum | Index bits | bpw | Block |
 |--------|:---:|:---:|:---:|:---:|
-| `ktq2_3s` | 62 | 2 | 3.0 | 48 B |
-| `ktq3_3s` | 63 | 3 | 4.0 | 64 B |
-| `ktq4_3s` | 64 | 4 | 5.0 | 80 B |
+| `ktq2_3s` | 120 | 2 | 3.0 | 48 B |
+| `ktq3_3s` | 121 | 3 | 4.0 | 64 B |
+| `ktq4_3s` | 122 | 4 | 5.0 | 80 B |
 
 Why the outliers: in real K one or two channels carry most of the energy of every token (Qwen3-0.6B: the largest
 channel holds 27-87 % of ||k||², in up to 99 % of the tokens the same channel). Rotated, such a block is a near-binary
@@ -214,10 +214,10 @@ Pre-rotated via `self_v_rot` at graph level; FA dequant is `codebook[idx] * scal
 
 | Type   | enum | Index bits | bpw | Block | Notes |
 |--------|:---:|:---:|:---:|:---:|---|
-| `vtq1_1` | 46 | 1 | 1.5 | 6 B  | extreme VRAM, sharp quality drop |
-| `vtq2_1` | 47 | 2 | 2.5 | 10 B | maximum context |
-| `vtq3_1` | 48 | 3 | **4.0** | 16 B | 12 B indices + 2 B pad |
-| `vtq4_1` | 49 | 4 | 4.5 | 18 B | near `q8_0` on Qwen3-4B and gpt-oss (V only) |
+| `vtq1_1` | 104 | 1 | 1.5 | 6 B  | extreme VRAM, sharp quality drop |
+| `vtq2_1` | 105 | 2 | 2.5 | 10 B | maximum context |
+| `vtq3_1` | 106 | 3 | **4.0** | 16 B | 12 B indices + 2 B pad |
+| `vtq4_1` | 107 | 4 | 4.5 | 18 B | near `q8_0` on Qwen3-4B and gpt-oss (V only) |
 
 Note: `vtq3_1` is **4.0 bpw**, not 3.5 — block layout is `[d:2B] [qs: 12 B of 3-bit indices + 2 B pad]`.
 
@@ -228,12 +228,12 @@ Group-level Viterbi trellis. `vtq*_2`: 16-bit shift register (L = 16, 65536 stat
 
 | Type   | enum | State bits | Index bits | bpw (index-rate) | bpw (struct) | Block |
 |--------|:---:|:---:|:---:|:---:|:---:|:---:|
-| `vtq2_2` | 50 | 16 | 2 | 2.0 | 2.25 | 36 B |
-| `vtq3_2` | 51 | 16 | 3 | 3.0 | 3.25 | 52 B |
-| `vtq4_2` | 52 | 16 | 4 | 4.0 | 4.25 | 68 B |
-| `vtq2_2s` | 59 | 12 | 2 | 2.0 | 2.25 | 36 B |
-| `vtq3_2s` | 60 | 12 | 3 | 3.0 | 3.25 | 52 B |
-| `vtq4_2s` | 61 | 12 | 4 | 4.0 | 4.25 | 68 B |
+| `vtq2_2` | 108 | 16 | 2 | 2.0 | 2.25 | 36 B |
+| `vtq3_2` | 109 | 16 | 3 | 3.0 | 3.25 | 52 B |
+| `vtq4_2` | 110 | 16 | 4 | 4.0 | 4.25 | 68 B |
+| `vtq2_2s` | 117 | 12 | 2 | 2.0 | 2.25 | 36 B |
+| `vtq3_2s` | 118 | 12 | 3 | 3.0 | 3.25 | 52 B |
+| `vtq4_2s` | 119 | 12 | 4 | 4.0 | 4.25 | 68 B |
 
 Accuracy with V quantized in prefill (2026-10-11, Qwen3-4B Q4_K_M, wikitext-2, 60 chunks of 512, K in f16, KL divergence
 against f16 KV; a separate run from the table under Accuracy, which uses 40 chunks):
@@ -284,9 +284,9 @@ Same Viterbi backbone as v2, plus 4 fp16 outliers per block (largest absolute V 
 
 | Type   | enum | Index bits | bpw avg | Block |
 |--------|:---:|:---:|:---:|:---:|
-| `vtq2_3` | 54 | 2 | 3.0 | 48 B |
-| `vtq3_3` | 55 | 3 | 4.0 | 64 B |
-| `vtq4_3` | 56 | 4 | 5.0 | 80 B |
+| `vtq2_3` | 112 | 2 | 3.0 | 48 B |
+| `vtq3_3` | 113 | 3 | 4.0 | 64 B |
+| `vtq4_3` | 114 | 4 | 5.0 | 80 B |
 
 `vtq3_v8` (enum 58, 3.625 bpw) is a trellis 3-bit variant with two fp16 outliers per block. Decode kernels as for the v2
 types; their April 2026 perplexity numbers were taken with V staged in f16 during prefill; not re-measured. Before 2026-10-12 the CUDA encoder did not store the outliers of `vtq*_3` / `vtq3_v8`, so
@@ -296,8 +296,8 @@ earlier CUDA results for these types are without them.
 
 | Type        | enum | Status |
 |-------------|:---:|---|
-| (`vtq_mixed`) | 53 | **Removed** — dominated by `vtq3_1`, never had a CUDA path. Code deleted, enum id kept reserved. |
-| (`xktq2_1`) | 57 | **Removed** — XQuant cross-layer subordinate K. Never produced pairs on the hybrid models in use; code deleted, enum id kept reserved. |
+| (`vtq_mixed`) | 111 | **Removed** — dominated by `vtq3_1`, never had a CUDA path. Code deleted, enum id kept reserved. |
+| (`xktq2_1`) | 115 | **Removed** — XQuant cross-layer subordinate K. Never produced pairs on the hybrid models in use; code deleted, enum id kept reserved. |
 
 ## Accuracy
 
@@ -307,7 +307,7 @@ better; in brackets the share of positions where the most likely token is unchan
 2060 with the activation-sum fix of that day ([CHANGELOG](../CHANGELOG.md#2026-10-21)). It lowered the noise floor
 (Qwen3-4B 0.0030 → 0.00065, Gemma 4 0.32 → 0.15) and with it the small values; the ranking of the KV types stayed the
 same apart from near-ties. On gpt-oss (head size 64) the trellis types fall back to the codebook types of the same bits;
-on Gemma 4 their KLD was not measured (see the retrieval test on Gemma 4 26B below). Before the fix, the Qwen3-4B column
+on Gemma 4 12B and Qwen3.8-27B they were measured later against `q4_0` ([benchmarks](benchmarks/README.md#kv-cache-types-against-q4_0-one-gpu), 2026-11-27; see also the retrieval test on Gemma 4 26B below). Before the fix, the Qwen3-4B column
 was repeated on an RTX A40, RTX 4090 and RTX 5090 (release tree of 2026-10-16): every pair within ±6 % of two RTX 2060.
 
 Text: Qwen3-4B on wikitext-2 (test). gpt-oss and Gemma 4 are chat models that are far out of distribution on raw wikitext
@@ -347,7 +347,7 @@ products run through cuBLAS with f16 accumulation).
 | `ktq1` / `vtq1` (`ktq1_1` / `vtq1_1`) | 2.0 | 4.36 (19.0 %) | | |
 
 - `ktq4_1`/`vtq4_1` is more accurate than `q4_0` on Qwen3-4B and equal on gpt-oss and Gemma 4, at 5 instead of 4.5 bpw.
-  Before the encoder change (2026-10-10) it was 0.045 (Qwen3-4B) and 0.55 (gpt-oss).
+  Before the encoder change (2026-10-11) it was 0.045 (Qwen3-4B) and 0.55 (gpt-oss).
 - `q8_0` is at the noise floor of every model; `vtq4_1` V costs little on Qwen3-4B and gpt-oss.
 - gpt-oss is sensitive in K: every 4-bit K type (`q4_0`, `ktq4_1`) costs about 0.35, V only 0.04; protecting outer layers
   helps only in proportion: `ktq4_1` / `vtq4_1` with `--tq-protect-layers` 2 / 4 / 8 (4 / 8 / 16 of 24 layers in `q8_0`)
@@ -609,7 +609,7 @@ All scaled by `1/√32`. CPU constants: `PQ_CODEBOOK_*BIT`. CUDA constants: `PQ_
 
 | File                                       | Description |
 |--------------------------------------------|---|
-| `ggml/include/ggml.h`                      | Type enums: KTQ1_1=45, KTQ2_1=42, KTQ3_1=43, KTQ4_1=44. VTQ1_1=46, VTQ2_1=47, VTQ3_1=48, VTQ4_1=49. VTQ2_2=50, VTQ3_2=51, VTQ4_2=52. 53 reserved (was VTQ_MIXED). VTQ2_3=54, VTQ3_3=55, VTQ4_3=56. 57 reserved (was XKTQ2_1). VTQ3_V8=58. VTQ2_2S=59, VTQ3_2S=60, VTQ4_2S=61. KTQ2_3S=62, KTQ3_3S=63, KTQ4_3S=64. |
+| `ggml/include/ggml.h`                      | Type enums: KTQ2_1=100, KTQ3_1=101, KTQ4_1=102, KTQ1_1=103. VTQ1_1=104, VTQ2_1=105, VTQ3_1=106, VTQ4_1=107. VTQ2_2=108, VTQ3_2=109, VTQ4_2=110. 111 reserved (was VTQ_MIXED). VTQ2_3=112, VTQ3_3=113, VTQ4_3=114. 115 reserved (was XKTQ2_1). VTQ3_V8=116. VTQ2_2S=117, VTQ3_2S=118, VTQ4_2S=119. KTQ2_3S=120, KTQ3_3S=121, KTQ4_3S=122. |
 | `ggml/src/ggml-common.h`                   | Block structs: `block_ktq*_1` (with `sb[4]`), `block_vtq*_1`, `block_vtq*_2` (Trellis; `block_vtq*_2s` are typedefs of it), `block_vtq*_3` (Trellis + outliers; `block_ktq*_3s` are typedefs of it, no sign bits), `block_vtq3_v8`. |
 | `ggml/src/ggml-trellis.{c,h}`              | Trellis code table, CPU group encoder/decoder and outlier selection; state bits `GGML_TRELLIS_L` = 16, `GGML_TRELLIS_L_S` = 12 (`vtq*_2s`). |
 | `ggml/src/ggml-cuda/turboquant.cuh`        | CUDA kernels: KTQ Philox, FWHT, quantize, dequant; VTQ v1 quantize/dequant. |
@@ -638,10 +638,10 @@ Measured and not pursued (the history is in the [changelog](../CHANGELOG.md)):
 - **Trellis-K without outliers** (TCQ-style, April 2026; again as `ktq*_2s` in 2026-10): lost to `ktq*_1` on real K
   (see [trellis KTQ](#k-cache--trellis-ktq-ktq_3s)). With 4 fp16 outliers per block it became `ktq*_3s`: flash attention
   rotates Q once per query and dots it with the decoded samples; the tensor-core decode kernel does not take it.
-- **VTQ_MIXED:** dominated by `vtq3_1`, no CUDA path; enum 53 stays reserved.
+- **VTQ_MIXED:** dominated by `vtq3_1`, no CUDA path; enum 111 stays reserved.
 - **Calibrated outlier selection** before the v3 trellis: marginal gain after the rotation.
 - **XQuant cross-layer K reuse:** the hybrid Qwen3.x models alternate Gated DeltaNet and attention layers, which leaves no
-  layer pairs; removed, enum 57 stays reserved.
+  layer pairs; removed, enum 115 stays reserved.
 - **Adaptive top-k MoE routing:** Qwen3's softmax over the selected experts is near uniform, so a cumulative-mass cut does
   not apply ([moe-expert-locality.md](research/moe-expert-locality.md)).
 - **Sparse K skip** (skip K blocks with a small norm): no speed gain at equal perplexity.
@@ -652,7 +652,7 @@ Not planned: FA3 (sm_80+ only), paged attention, multi-node inference, MLA-style
 
 ## When *not* to use TurboQuant
 
-- VRAM is not a constraint — upstream f16 KV is simpler and equally fast.
+- VRAM is not a constraint — upstream f16 KV is simpler.
 - Multi-node serving — not a goal of this fork (tensor split across local GPUs works, see [tensor-split.md](tensor-split.md)).
 
 ## Known Issues

@@ -27,7 +27,7 @@ perplexity or KL divergence before using it.
 
 ### Synthetic (no model needed)
 
-The fastest path: assume a symmetric-Beta empirical distribution and pick `alpha`.
+The simplest path: assume a symmetric-Beta empirical distribution and pick `alpha`.
 
 ```bash
 # Theoretical default (alpha 15.5, the distribution the shipped codebooks were fitted to)

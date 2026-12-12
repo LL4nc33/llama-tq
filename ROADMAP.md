@@ -8,20 +8,19 @@ the history in the [changelog](CHANGELOG.md).
 | Area | Summary | Details |
 |------|---------|---------|
 | **TurboQuant KV cache** | `ktq*` (K) and `vtq*` (V) cache types, codebook (`*_1`) and trellis (short names `ktq2`-`ktq4`, `vtq2`-`vtq4`); every K/V pair of them, f16, `q8_0`, `q5_0` and `q4_0` runs on CUDA, with GQA, vector and tensor-core decode kernels (CUDA sm_75+), and on Vulkan. | [turboquant.md](docs/turboquant.md), [vulkan.md](docs/vulkan.md) |
-| **Fine-tuning on quantized models** | LoRA directly on quantized GGUFs: attention, MoE experts, Gated DeltaNet and hyper-connection layers, flash attention backward, gradient checkpointing, chat JSONL with loss mask, resume, models larger than VRAM, quantization-aware training on the GPU, backward passes for GELU, every GLU form and Mamba; 13 evaluated architectures at 100 % on the test task, on CUDA, the CPU and Vulkan. | [finetune.md](docs/finetune.md) |
+| **Fine-tuning on quantized models** | LoRA directly on quantized GGUFs: attention, MoE experts, Gated DeltaNet and hyper-connection layers, flash attention backward, gradient checkpointing, chat JSONL with loss mask, resume, models larger than VRAM, quantization-aware training on the GPU, backward passes for GELU, every GLU form and Mamba; 13 evaluated architectures at 100 % on the held-out test task with CUDA; the CPU and Vulkan train to the same result on the models tested there. | [finetune.md](docs/finetune.md) |
 | **Tensor split without P2P** | `-sm tensor` across GPUs without peer access or NCCL, partial sums reduced through pinned host memory. | [tensor-split.md](docs/tensor-split.md) |
 | **Speculative decoding** | MTP drafts from the model's own head (Qwen3.5/3.6, several slots), n-gram modes, DFlash / DFlash2 block diffusion; verify batches of 2-16 queries read the quantized KV cache directly. A vision projector can be loaded next to it (requests with images run without speculation). | [speculative.md](docs/speculative.md) |
 | **Ternary weights** | `PQ2_0` / `PTQ1_0` group-128 ternary types with Hadamard-rotated activations, CUDA mat-vec / MMQ kernels. | [models.md](docs/models.md) |
-| **More architectures** | Kolibri-1 (not in upstream); K2-Horizon-MoVA-36B-A4B, Qwen3.8 and Qwen3.8-Flash-Next, Ternary-Bonsai-2 (the first three are now also in upstream). | [models.md](docs/models.md) |
+| **More architectures** | Kolibri-1 as `kolibri1` (upstream names it `bienenelfe1` since 2026-12-10), K2-Horizon-MoVA-36B-A4B, Qwen3.8, Qwen3.8-Flash-Next and Ternary-Bonsai-2; all but Ternary-Bonsai-2 are now also in upstream. | [models.md](docs/models.md) |
 | **Automatic placement** | `-fit` (on by default) places layers, experts in RAM and context to the free device memory. | [models.md](docs/models.md) |
 | **Claude Code** | Anthropic-compatible `/v1/messages` with `cache_control` prompt caching (non-streaming requests), launcher script. | [claude-code.md](docs/claude-code.md) |
 | **Releases** | Linux CPU and Vulkan (x64, arm64), one CUDA archive per GPU generation (sm75, sm86, sm89, sm120), CPU Docker images. | [build.md](docs/build.md#release-archives), [docker.md](docs/docker.md) |
-| **Vulkan backend** | Current upstream `ggml-vulkan` with the TurboQuant cache types and the Qwen4 ops; tested on NVIDIA GPUs (RTX 2060, RTX 3060). Fine-tuning runs every op on the GPU (about 1.2 times the time of CUDA); `-sm tensor` sums through host memory, its prompt is as fast as `-sm layer`, decoding still slower. | [vulkan.md](docs/vulkan.md) |
+| **Vulkan backend** | Current upstream `ggml-vulkan` with the TurboQuant cache types and the Qwen4 ops; tested on NVIDIA GPUs (RTX 2060, RTX 3060). Fine-tuning runs the backward ops of the tested models on the GPU (1.2 to 1.8 times the time of CUDA); `-sm tensor` sums through host memory, its prompt is as fast as `-sm layer`, decoding still slower. | [vulkan.md](docs/vulkan.md) |
 
 ## In flight
 
-- **Next release:** the changes of 2026-12-06 to 2026-12-12 ([changelog](CHANGELOG.md)) with CUDA, Vulkan and CPU
-  archives, after their tests on the development machine.
+- **Loading `bienenelfe1` GGUFs** (Kolibri-1 under its upstream name) next to `kolibri1`.
 
 ## Planned
 

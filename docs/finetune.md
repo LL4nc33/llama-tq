@@ -2,7 +2,7 @@
 
 `llama-finetune` trains LoRA adapters directly on quantized GGUF models (k-quants, IQ quants, MXFP4,
 ternary types) without converting them back to full precision: attention, dense and MoE expert
-feed-forward layers, Gated DeltaNet and Mamba layers, on one or two GPUs or the CPU, including models whose
+feed-forward layers, Gated DeltaNet and Mamba layers, on one or two GPUs (CUDA or Vulkan) or the CPU, including models whose
 experts sit in host memory. The adapter is written as a `.lora.gguf` that loads with `--lora` and merges
 with `llama-export-lora` (it writes the merged tensors as F16, requantize with `llama-quantize`; split GGUFs cannot
 be merged).
@@ -130,8 +130,8 @@ themselves) are not trainable.
 ## Results
 
 Extracting an appointment from a German message as JSON with a fixed schema: 700 chat examples for
-training, 100 held out, greedy decoding through `llama-server`. Runs of 2026-10-08 to 2026-10-10 on 2× RTX 2060 12 GB
-unless a row names another GPU. Rows with packed windows (and the `same` rows that continue them) ran after the
+training, 100 held out, greedy decoding through `llama-server`. Runs of 2026-10-08 to 2026-12-11 on 2× RTX 2060 12 GB
+unless a row names another GPU or date. Rows with packed windows (and the `same` rows that continue them) ran after the
 training speed fixes of 2026-10-09; the other rows (overlapping windows) ran before them, so their times are not
 comparable. Data generator, prompts, conventions,
 the exact training input, evaluation script and the PyTorch reference are in
@@ -144,9 +144,10 @@ Granite-4.0-H-350M (Mamba-2 hybrid, also with Vulkan).
 Qwen4-35B-A3B, trained on two 12 GB GPUs with windows of 128 tokens, reaches 100 % (94 % before the Gated DeltaNet
 gradient fix of 2026-12-09).
 This is one task (structured extraction); it shows that training works on these architectures, not how well it
-generalizes to other tasks. All runs used CUDA; rows marked RTX 5090 or RTX PRO 6000 ran on rented cloud GPUs. Training
-on the CPU alone and with Vulkan was checked with Qwen3.5-0.8B: both reach 100 % as well; Vulkan is about 1.23 times
-slower than CUDA on the same GPU ([known issues](#known-issues)).
+generalizes to other tasks. Most runs used CUDA, the CPU and Vulkan rows say so; rows marked RTX 5090 or RTX PRO 6000
+ran on rented cloud GPUs. Training on the CPU alone and with Vulkan reaches 100 % as well (Qwen3.5-0.8B; with Vulkan
+also Granite-4.0-H-350M, on the CPU also Qwen4-35B-A3B); Vulkan takes 1.23 to 1.8 times the time of CUDA on the same
+GPU ([known issues](#known-issues)).
 
 | Model | Setup | Time | Exact match before → after | Validation loss / accuracy |
 |---|---|---|---|---|
@@ -194,7 +195,7 @@ trained at 5e-5; with packed windows 1e-4 trains Gemma-4-12B and Gemma-4-26B-A4B
 **Long context** (Qwen3-4B, peak memory): without flash attention `-c 4096 -ub 512` takes 18.7 GB,
 `-c 8192 -ub 256` 19.2 GB and `-c 16384 -ub 128` 23.0 GB, because every layer keeps its attention
 probabilities. With `-fa on`, `-c 4096 -ub 512` takes 9.8 GB on an RTX 2060 and 10.1 GB on an RTX 5090
-(−47 %). A whole window in one ubatch (`-ub` = `-c`, so that the gradient is not cut at ubatch boundaries) is limited by
+(−48 %). A whole window in one ubatch (`-ub` = `-c`, so that the gradient is not cut at ubatch boundaries) is limited by
 the stored activations of all layers; `--grad-checkpoint` keeps only the layer outputs. On a 12 GB RTX 2060:
 `-c 2048 -ub 2048` runs out of memory without it and takes 9.1 GB with it; `-c 3072 -ub 3072` fits with
 `--grad-checkpoint -fa on` (12.0 GB). On a 32 GB RTX 5090, `-c 4096 -ub 4096 --grad-checkpoint` takes 15.6 GB and
@@ -365,8 +366,8 @@ for the same layout), so the entries are the steadier measure.
 - **Packed windows are not isolated:** the examples packed into one window attend to the examples before them, and the
   recurrent state of Gated DeltaNet layers carries over from one example to the next. On the list task this did not
   change the result measurably ([long examples](#examples-longer-than-the-window)).
-- **Vulkan:** about 1.23 times slower than CUDA on an RTX 2060 (Qwen3.5-0.8B, LoRA, 512 tokens per step: 0.51 s against
-  0.41 s; 5 times before 2026-12-11, when the Gated DeltaNet backward used one workgroup per head, the input
+- **Vulkan:** 1.23 to 1.8 times slower than CUDA on an RTX 2060 (Qwen3.5-0.8B, LoRA, 512 tokens per step: 0.51 s against
+  0.41 s; Granite-4.0-H-350M 182 against 100 s for the whole run; 5 times before 2026-12-11, when the Gated DeltaNet backward used one workgroup per head, the input
   gradients of the matrix products, against the quantized weights, ran in a kernel with one value per thread and the
   flash attention backward took one query row per subgroup). Both
   multiply those gradients on the tensor cores in scaled f16 now. Until 2026-12-09 the matrix products

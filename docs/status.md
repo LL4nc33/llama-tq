@@ -5,7 +5,7 @@ measurement that shows it, or open, with the reason. The percentage is the share
 when an item changes; it does not weigh the items against each other. Items that need hardware this project does not
 have (AMD and Intel GPUs, ARM CPUs) count as open.
 
-State of 2026-12-11.
+State of 2026-12-12.
 
 ## Summary
 
@@ -17,6 +17,7 @@ State of 2026-12-11.
 | [CPU training](#cpu-training) | 5 of 5 | 100 % |
 | [Vulkan inference](#vulkan-inference) | 6 of 10 | 60 % |
 | [Vulkan training](#vulkan-training) | 9 of 10 | 90 % |
+| **Total** | **46 of 54** | **85 %** |
 
 ## CUDA inference
 
@@ -32,7 +33,8 @@ State of 2026-12-11.
 - [x] Built and run on Turing, Ampere, Ada and Blackwell GPUs.
 - [x] Release archives are checked for completeness before upload.
 - [x] Prefill at long context compared with upstream (2026-12-09, Qwen4-35B-A3B on two RTX 2060): up to 32k on par
-  (`-sm tensor` 1074 / 1034 / 998 t/s at 4k / 16k / 32k against upstream's best 1013 / 1050 / 1041).
+  (`-sm tensor` 1074 / 1034 / 998 t/s at 4k / 16k / 32k against upstream's 1013 / 1050 / 1041 of that day,
+  its fastest setting each); upstream's prefill changes of December are faster at 27k since (benchmarks of 2026-12-12).
 - [x] At 64k `-sm layer` is on par with upstream again (976 against 995 t/s, `-sm tensor` 895 against 708): the sparse
   attention of Qwen4 split a 512-token ubatch into two chunks from about 64k on, and the chunked graph kept the two GPUs
   from computing at the same time (691 t/s before, 2026-12-10).
@@ -109,8 +111,9 @@ that are not in the training data, partly asked in phrasings never trained ([fin
   is about as fast, 920 against 820 to 1060 t/s, 384 before 2026-12-12, when the experts' outputs were reduced before
   their sum). The partial sums go through host memory since 2026-12-11 (decoding 16.2 t/s before). With CUDA,
   `-sm tensor` is faster than `-sm layer` (prompt 1167 against 1130, decoding 72.5 against 65 t/s).
-- [ ] Decoding is slower than CUDA on an RTX 2060: 8 % on Qwen3-4B (prefill 3 % faster), 26 % on Qwen4-35B-A3B (49.1
-  against 66.0 t/s, 46.6 before the kernel choice for Turing of 2026-12-11). The `iq4_xs` expert products take about
+- [ ] Decoding is slower than CUDA on an RTX 2060: 7 % on Qwen3-4B (prefill 3 % faster) and 18 % on Qwen4-35B-A3B
+  UD-IQ2_XXS on one GPU ([vulkan.md](vulkan.md), 2026-12-06); 25 % on Qwen4-35B-A3B UD-IQ4_XS on two GPUs with
+  `-sm layer` (49.1 against 65.8 t/s, 46.6 before the kernel choice for Turing of 2026-12-11). The `iq4_xs` expert products take about
   twice the time of CUDA's, the `q6_K` products with one super block per row 1.6 times.
 - [ ] Not tested on AMD GPUs.
 - [ ] Not tested on Intel GPUs.
@@ -143,7 +146,8 @@ that are not in the training data, partly asked in phrasings never trained ([fin
 - [x] Products of f32 tensors (LoRA matrices, gradients) run in f32 since 2026-12-09; before, they rounded to f16 and
   lost small gradients. `MUL_MAT` 1261 of 1261 and `MUL_MAT_ID` 847 of 847 on RTX 2060 and RTX 3060, also with tiny
   activations.
-- [ ] About 1.23 times slower than CUDA on the same GPU (Qwen3.5-0.8B LoRA, 0.51 against 0.41 s per step of 512 tokens;
+- [ ] 1.23 to 1.8 times slower than CUDA on the same GPU (Qwen3.5-0.8B LoRA 0.51 against 0.41 s per step of 512 tokens,
+  Granite-4.0-H-350M 182 against 100 s for a run, [finetune.md](finetune.md);
   5 times before 2026-12-11, when CUDA took 0.48 s). The input gradients of the matrix products against quantized
   weights are the largest part (both on the tensor cores in scaled f16; the product with the output head takes 35 ms
   against 17 ms with CUDA). The flash attention backward runs in matrix products as on CUDA since 2026-12-11: 2.0 ms

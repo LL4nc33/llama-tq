@@ -1,6 +1,6 @@
 # Speculative Decoding
 
-llama.cpp supports speculative decoding, a technique that can significantly accelerate token generation by predicting multiple tokens ahead of the main model.
+llama.cpp supports speculative decoding, a technique that can speed up token generation by predicting multiple tokens ahead of the main model.
 
 [Speculative decoding](https://en.wikipedia.org/wiki/Transformer_(deep_learning)#Speculative_decoding) leverages the fact that computing n tokens in a batch (as in prompt processing) is more efficient than computing n sequentially (as in response generation). By generating draft tokens quickly and then verifying them with the target model in a single batch, this approach can achieve substantial speedups when the draft predictions are frequently correct.
 
@@ -223,7 +223,7 @@ gains the most, at long context draft max 3. One GPU, Gemma 4 12B and Qwen3.6-35
   activation-sum fix of [2026-10-21](../CHANGELOG.md#2026-10-21)): on Gemma 4 12B with draft max 7 faster on prose and
   rewrites (+11 %) and within 2 % on code, on Qwen3.8-27B with draft max 3 faster on all three prompts, on
   Qwen3.6-35B-A3B within ±5 %.
-- Smaller draft head (`--draft-vocab <token list>[:<count>]`, Qwen3.5/3.6/3.8 MTP): the draft scores only the
+- Smaller draft head (`--draft-vocab FILE[:N]`, a file of token ids, Qwen3.5/3.6/3.8 MTP): the draft scores only the
   tokens of a list instead of the whole vocabulary, the target still verifies with the full head, so a draft of a token
   outside the list is just a rejected draft. Make the list with `scripts/mtp-draft-vocab.py` from text like the expected
   requests. A list of only the first token ids misses German, whose tokens sit at ids 151k-200k in the Qwen

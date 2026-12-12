@@ -1,7 +1,7 @@
 # Build llama-tq locally
 
-This is the upstream llama.cpp build guide; it applies to this fork unchanged. For the TurboQuant KV cache types build
-with CUDA and set the architecture of your GPU: `-DCMAKE_CUDA_ARCHITECTURES=75` (Turing), `86` (Ampere), `89` (Ada),
+Based on the upstream llama.cpp build guide. This fork builds and tests CUDA, Vulkan and the CPU; the other backends
+below are upstream and not tested here ([status](status.md)). For the TurboQuant KV cache types with CUDA set the architecture of your GPU: `-DCMAKE_CUDA_ARCHITECTURES=75` (Turing), `86` (Ampere), `89` (Ada),
 `120` (Blackwell), several as `"86;89"`. Blackwell builds with CUDA 12.8 since the CUDA code no longer uses relocatable device code (2026-10-12; a CUDA 12.8
 build for `75;80;86;89;120a` passed the tests on an RTX 5090, 2026-10-16); before, the CUDA 12.8 device link for
 `sm_120a` failed. The Blackwell release archive is still built with CUDA 12.9

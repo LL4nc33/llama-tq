@@ -1,7 +1,7 @@
 # llama-tq/examples/training
 
 `llama-finetune` (source: [finetune.cpp](finetune.cpp)) trains LoRA adapters directly on quantized GGUF models, or the
-F32 tensors of a model without LoRA, on CPU and CUDA. Options, data format, supported layers and results:
+F32 tensors of a model without LoRA, on CPU, CUDA and Vulkan. Options, data format, supported layers and results:
 [docs/finetune.md](../../docs/finetune.md). A complete, reproducible task with data generator, training commands,
 evaluation script and a PyTorch reference: [termine/](termine/README.md).
 

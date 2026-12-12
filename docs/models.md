@@ -1,13 +1,13 @@
 # Models and tested setups
 
 Models we run on this fork, with the command we use on 2× RTX 2060 12 GB (Turing, no P2P) and what that command
-reaches. Kolibri-1 and the `PQ2_0` / `PTQ1_0` ternary files load only here; K2-Horizon and Qwen3.8 / Qwen3.8-Flash-Next
-are now also supported by upstream llama.cpp. Comparisons across GPUs and KV types are on the
+reaches. The `PQ2_0` / `PTQ1_0` ternary files load only here; Kolibri-1 loads here as `kolibri1` (upstream llama.cpp
+names the architecture `bienenelfe1` since 2026-12-10, which this fork does not load yet). Comparisons across GPUs and KV types are on the
 [benchmarks page](benchmarks/README.md); which KV type to pick: [turboquant.md](turboquant.md#recommendation).
 
 All commands assume a CUDA build and `-fa on`. Tensor split: [tensor-split.md](tensor-split.md). The speed numbers
-on this page were measured on 2× RTX 2060 between 2026-10-03 and 2026-10-06 (date per section), before the KTQ/VTQ
-encoder change of 2026-10-11, which costs 1–2 % decode with the TurboQuant types; current KV accuracy:
+on this page were measured on 2× RTX 2060 between 2026-10-03 and 2026-12-12 (date per section); the ones from before
+the KTQ/VTQ encoder change of 2026-10-11 decode 1–2 % faster with the TurboQuant types than the current code; current KV accuracy:
 [turboquant.md](turboquant.md#accuracy).
 
 ## Ternary-Bonsai-2-27B (`PQ2_0`, `PTQ1_0`)
@@ -82,7 +82,8 @@ pool or transparent huge pages).
 The same architecture with a 4-token key pool: 30 Gated DeltaNet layers, 10 sparse attention layers that see at most
 2051 cached tokens per query, and a per-layer n-gram embedding table that stays in host RAM (about 11 GB, read lazily).
 Only the 10 attention layers and the indexer keep a cache, so long contexts are cheap. On one 12 GB GPU with the
-UD-IQ2_XXS quant, a long context needs a quantized cache and some expert layers in RAM (`--n-cpu-moe`):
+UD-IQ2_XXS quant, a long context needs a quantized cache and some expert layers in RAM (`--n-cpu-moe`). Source:
+[unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF).
 
 ```bash
 # 256k context on one RTX 2060 12 GB
@@ -99,12 +100,20 @@ llama-server -m Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf -ngl 99 -fa on -t 6
 | 256k    | ktq2_1 / vtq2_1   | 10            | 539 t/s (208k)      | 39 t/s               |
 | 256k    | ktq4_1 / vtq4_1   | 14            | 509 t/s (208k)      | 31 t/s               |
 
-(one RTX 2060 12 GB, 2026-12-06, a single request; the prompt figure is the whole prompt's average.)
+(one RTX 2060 12 GB, 2026-12-06, before the `q8_0` indexer cache of 2026-12-12; a single request; the prompt figure is
+the whole prompt's average.)
 
 Since 2026-12-12 the indexer cache of the sparse attention follows a quantized attention cache in `q8_0` (before: f16
 always, as large as the attention cache): 680 instead of about 1280 MiB at 256k, perplexity and the long-context
 needle tests unchanged. That brings 512k onto one RTX 2060 (`ktq2_1` / `vtq2_1`, `--n-cpu-moe 30`, 9.9 GB, 38 t/s on an
 empty context); 1M does not fit one 12 GB GPU yet (6.5 GB of cache alone), two GPUs hold it.
+
+```bash
+# 512k context on one RTX 2060 12 GB (2026-12-12)
+llama-server -m Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf -ngl 99 -fa on -t 6 \
+  -c 524288 -ctk ktq2_1 -ctv vtq2_1 --no-tq-deferred-k --no-tq-deferred-v \
+  --n-cpu-moe 30 -fit off --jinja
+```
 
 - `--no-tq-deferred-k --no-tq-deferred-v`: without them the cache keeps an f16 staging copy of K as large as the
   context, which cancels the savings.
@@ -128,7 +137,7 @@ llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf -ngl 99 -fa on -t 6 
   three small Python projects: 9 of 9 runs ended with all tests passing (10, 21 and 8 tests), without changing a test,
   in 23-56 s each.
 - **App benchmark** (36 tests: seven single-file web apps checked in a browser, text and code tasks, five languages,
-  tool calls, multi-turn, questions without an answer, 8k and 32k context): 0.962 with thinking off, 0.921 with
+  tool calls, multi-turn, questions without an answer, 8k and 32k context; 2026-12-09): 0.962 with thinking off, 0.921 with
   thinking on. All seven apps passed except one partial check (a sand simulation drew too few colours; with thinking
   on, the self-playing snake once scored nothing within 10 s). Long context, languages and multi-turn passed fully.
 - **What failed, and why:**
@@ -187,7 +196,8 @@ full context without positional encoding, so the KV cache stays small and 262k c
 RoPE scaling. The router selects experts on logits plus bias and weights them with the unbiased
 sigmoid. Sources: [Aleph-Alpha/Kolibri-1](https://huggingface.co/Aleph-Alpha/Kolibri-1),
 GGUF [Eliasfpv28/Kolibri-1-Q3_K_S-GGUF](https://huggingface.co/Eliasfpv28/Kolibri-1-Q3_K_S-GGUF).
-The port is based on the patches by Seraphiel102.
+The port is based on the patches by Seraphiel102. GGUFs with the architecture `kolibri1` load; `bienenelfe1` (the
+upstream name since 2026-12-10) does not load in this fork yet.
 
 At Q3_K_S (31.5 GiB) part of the routed experts has to stay in RAM. The simplest setup lets `-fit`
 (on by default) decide: it measures weights, KV cache and compute buffers and picks the layer split
@@ -229,14 +239,14 @@ Head size 64 with attention sinks; quantized KV goes through the tensor-core dec
 llama-server -m gpt-oss-20b-MXFP4.gguf -ngl 99 -fa on -c 131072 -ctk q8_0 -ctv vtq4_1 --jinja
 ```
 
-As fast as `q8_0`/`q8_0` ([benchmarks](benchmarks/README.md)). The most context (5 bpw) with `ktq4_1`/`vtq4_1`:
+As fast as `q8_0`/`q8_0` ([benchmarks](benchmarks/README.md)). More context (5 bpw) with `ktq4_1`/`vtq4_1`:
 
 ```bash
 llama-server -m gpt-oss-20b-MXFP4.gguf -ngl 99 -fa on -c 131072 \
   -ctk ktq4_1 -ctv vtq4_1 --no-tq-deferred-k --jinja
 ```
 
-This is at `q4_0` accuracy on gpt-oss (KLD 0.36 instead of 0.039 for `q8_0`/`vtq4_1`,
+This is at `q4_0` accuracy on gpt-oss (KLD 0.36 instead of 0.035 for `q8_0`/`vtq4_1`,
 [accuracy](turboquant.md#accuracy)). With this server command on 2× RTX 2060 (2026-10-04): 57 t/s at 22k, 40 t/s at
 64k; prompt processing 1100-2300 t/s.
 

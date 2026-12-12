@@ -38,5 +38,6 @@ docker run --gpus all -v /path/to/models:/models -p 8080:8080 llama-tq:server-cu
 Build arguments: `CUDA_VERSION` (default `12.8.1`, also for Blackwell, see [build.md](build.md#build-llama-tq-locally)),
 `CUDA_DOCKER_ARCH` (default: all architectures of the CMake build, which takes much longer). The targets `full`, `light` and `server` match the published images.
 
-Other backends (ROCm, MUSA, SYCL, Vulkan, OpenVINO) have Dockerfiles in [.devops/](../.devops/) as in upstream; they
-are built and used the same way and contain no TurboQuant KV types.
+The Vulkan Dockerfile in [.devops/](../.devops/) builds this fork with the TurboQuant KV types. The other backends (ROCm,
+MUSA, SYCL, OpenVINO) have Dockerfiles as in upstream; they are built and used the same way, contain no TurboQuant KV
+types and are not tested with this fork.
