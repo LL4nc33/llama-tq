@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - turboquant
+      - main
     paths: ['**/*.md', 'scripts/check-docs.py', '.github/workflows/docs-check.yml']
   pull_request:
     types: [opened, synchronize, reopened]

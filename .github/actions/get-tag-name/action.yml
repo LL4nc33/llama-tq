@@ -14,7 +14,7 @@ runs:
       run: |
         BUILD_NUMBER="$(git rev-list --count HEAD)"
         SHORT_HASH="$(git rev-parse --short=7 HEAD)"
-        if [[ "${{ env.BRANCH_NAME }}" == "turboquant" ]]; then
+        if [[ "${{ env.BRANCH_NAME }}" == "main" ]]; then
           # llama-tq releases: vYYYY.MM.DD from the commit date (the same in every job), .1, .2, ... for further
           # releases of the same day
           DATE="$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y.%m.%d HEAD)"

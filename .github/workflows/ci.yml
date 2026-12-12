@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - turboquant
+      - main
     paths: ['**/CMakeLists.txt', '**/*.cmake', '**/*.h', '**/*.hpp', '**/*.c', '**/*.cpp', '**/*.cu', '**/*.cuh',
             'models/templates/**', '.github/workflows/ci.yml']
   pull_request:

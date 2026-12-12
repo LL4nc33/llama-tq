@@ -92,7 +92,7 @@ More models: [benchmarks](docs/benchmarks/README.md#against-upstream-two-gpus).
 - The trellis types (`ktq2`-`ktq4`, `vtq2`-`vtq4`) are more accurate per bit than the codebook types (`ktq*_1`,
   `vtq*_1`), but decode 12-34 % slower ([benchmarks](docs/benchmarks/README.md#trellis-and-codebook-types-two-gpus)).
 - The TurboQuant kernels are written for CUDA, Vulkan and the CPU; on the CPU the trellis and `_3s` types decode 29 %
-  slower than `q8_0` at 4k context (Qwen3.5-0.8B: 14.6 against 20.6 t/s; the `ktq*_1` / `vtq*_1` types are as fast as
+  slower than `q8_0` at 4k context ([numbers](docs/turboquant.md); the `ktq*_1` / `vtq*_1` types are as fast as
   `q8_0`), other backends (Metal, ROCm, SYCL) use the upstream KV types. On an RTX 2060 the Vulkan build decodes 8 %
   (Qwen3-4B) to 26 % (Qwen4-35B-A3B) slower than CUDA.
 - Long prompts prefill slower than current upstream on Qwen4-35B-A3B (27k tokens on two RTX 2060: 1024-1237 against
