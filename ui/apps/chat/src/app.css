@@ -16,6 +16,8 @@
    plugin reads this file too, and it knows no aliases */
 @import '../../../lib/ui/src/lib/styles/theme.css';
 @import './lib/styles/safe-area.css';
+/* the colours of llama-tq.com over Llama UI's roles */
+@import './lib/styles/llama-tq-theme.css';
 
 :root {
 	/* the page runs under the status bar and over the home indicator

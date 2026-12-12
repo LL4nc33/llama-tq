@@ -1,0 +1,73 @@
+/*
+ * llama-tq look: the colours of llama-tq.com on top of Llama UI's roles. The website takes its accent from the
+ * green cap of the pixel face and its surfaces from the warm tone of the face, light beige and dark brown. Only
+ * colour roles change here, so every component keeps its shapes and the contrast steps it was built with.
+ */
+
+:root {
+	/* the brand's grey steps, warm: what a component takes straight from the scale follows the tone */
+	--neutral-0: oklch(1.0 0.0060 78);
+	--neutral-25: oklch(0.988 0.0084 78);
+	--neutral-50: oklch(0.985 0.0090 78);
+	--neutral-100: oklch(0.97 0.0120 78);
+	--neutral-150: oklch(0.95 0.0148 78);
+	--neutral-200: oklch(0.922 0.0187 78);
+	--neutral-300: oklch(0.87 0.0260 78);
+	--neutral-400: oklch(0.708 0.0300 78);
+	--neutral-500: oklch(0.556 0.0300 78);
+	--neutral-600: oklch(0.439 0.0267 78);
+	--neutral-700: oklch(0.371 0.0233 78);
+	--neutral-750: oklch(0.29 0.0192 78);
+	--neutral-800: oklch(0.269 0.0182 78);
+	--neutral-900: oklch(0.205 0.0150 78);
+	--neutral-925: oklch(0.16 0.0128 78);
+	--neutral-950: oklch(0.145 0.0120 78);
+}
+
+/* light only: Llama UI sets its dark values in .dark, which a later :root here would override as well */
+:root:not(.dark) {
+	--edge-rest: var(--neutral-200);
+	--edge-focus: var(--neutral-400);
+	--edge-ambient: var(--neutral-100);
+	--edge-raised: var(--neutral-200);
+
+	/* the website's light palette */
+	--surface-page: #f5efe6;
+	--surface-muted: #ede4d6;
+	--surface-emphasis: #e6dccd;
+	--surface-selected: #e6dccd;
+	--surface-raised: #fbf8f3;
+	--surface-lifted: #fbf8f3;
+	--surface-pressed: #fbf8f3;
+	--surface-glass: color-mix(in oklch, #fbf8f3 80%, transparent);
+	--surface-code: #ede4d6;
+	--field-background: #fbf8f3;
+	--fg-default: #201b15;
+	--fg-muted: #6c5d4b;
+	--fg-code: #201b15;
+	--fg-on-action: #fbf8f3;
+	--line-default: #dccfbc;
+	--line-field: #e6dccd;
+	--line-control: #dccfbc;
+	--line-focus: #2e521d;
+	--action-primary: #2e521d;
+	--action-quiet-hover: #ede4d6;
+}
+
+.dark {
+	/* the website's dark palette, its default */
+	--surface-page: #1b1814;
+	--surface-muted: #2c2821;
+	--surface-emphasis: #3b352c;
+	--surface-selected: #2c2821;
+	--surface-raised: #23201a;
+	--surface-lifted: color-mix(in oklch, #3b352c 80%, transparent);
+	--surface-glass: color-mix(in oklch, #2c2821 75%, transparent);
+	--surface-code: #23201a;
+	--fg-default: #ede6db;
+	--fg-muted: #a79a87;
+	--fg-code: #cec4b5;
+	--fg-on-action: #1b1814;
+	--line-focus: #79a85a;
+	--action-primary: #79a85a;
+}

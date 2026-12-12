@@ -21,10 +21,10 @@ export const REPLACE_HISTORY_LINK_ATTRIBUTE = 'data-sveltekit-replacestate';
 export const THEME_COLORS = {
 	ACCENT_BLUE: '#2563eb',
 	ACCENT_BLUE_HOVER: '#1d4ed8',
-	BACKGROUND_DARK: '#111111',
-	BACKGROUND_LIGHT: 'white',
-	DARK: '#0d0d0d',
-	LIGHT: '#ffffff',
+	BACKGROUND_DARK: '#1b1814',
+	BACKGROUND_LIGHT: '#f5efe6',
+	DARK: '#1b1814',
+	LIGHT: '#f5efe6',
 	TITLE_UPDATE_ALERT: {
 		BG_DARK: 'zinc-800',
 		BG_LIGHT: 'white',
