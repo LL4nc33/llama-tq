@@ -366,6 +366,8 @@ enum llm_kv {
 
     LLM_KV_CLASSIFIER_OUTPUT_LABELS,
 
+    LLM_KV_DECISION_BLOCK_COUNT,
+
     LLM_KV_SHORTCONV_L_CACHE,
 
     LLM_KV_XIELU_ALPHA_N,
@@ -643,6 +645,13 @@ enum llm_tensor {
     LLM_TENSOR_HC_FFN_DOWN,
     LLM_TENSOR_HC_FFN_UP,
     LLM_TENSOR_HC_FFN_INJECT,
+    LLM_TENSOR_HC_ATTN_DOWN_INJECT, // qwen4exp: [hc_attn_down | hc_attn_inject] in one weight
+    LLM_TENSOR_HC_FFN_DOWN_INJECT,  // qwen4exp: [hc_ffn_down | hc_ffn_inject]
+    LLM_TENSOR_ATTN_QKV_GATE,       // qwen4exp: [attn_qkv | attn_gate] of the linear attention layers
+    LLM_TENSOR_SSM_BETA_ALPHA_CAT,  // qwen4exp: [ssm_beta | ssm_alpha]
+    LLM_TENSOR_NEXTN_HC_HEAD_NORM,  // qwen4exp MTP block (loaded as skipped)
+    LLM_TENSOR_NEXTN_HC_HEAD_DOWN,
+    LLM_TENSOR_NEXTN_HC_HEAD_UP,
     LLM_TENSOR_PLE_KEY,
     LLM_TENSOR_PLE_VALUE,
     LLM_TENSOR_PLE_NORM_KEY,

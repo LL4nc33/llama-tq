@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sortable table (reference)</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  td, th { border: 1px solid #ccc; padding: 4px 8px; }
+  table { border-collapse: collapse; margin-top: 8px; }
+</style>
+</head>
+<body>
+<input id="filter" placeholder="Filter">
+<table id="people">
+  <thead><tr>
+    <th><button id="sort-name">Name</button></th><th><button id="sort-city">City</button></th>
+    <th><button id="sort-age">Age</button></th>
+  </tr></thead>
+  <tbody></tbody>
+</table>
+<script>
+const people = [
+  ["Lena Gruber", "Wien", 34], ["Florian Bauer", "Graz", 9], ["Sophie Wagner", "Linz", 101],
+  ["Lukas Pichler", "Wien", 42], ["Anna Steiner", "Salzburg", 10], ["Jakob Hofer", "Innsbruck", 27],
+];
+let rows = people.slice(), sortColumn = null, ascending = true;
+
+function render() {
+  const text = document.getElementById("filter").value.toLowerCase();
+  const body = document.querySelector("#people tbody");
+  body.innerHTML = "";
+  for (const row of rows) {
+    if (!row.some(v => String(v).toLowerCase().includes(text))) continue;
+    const tr = document.createElement("tr");
+    for (const v of row) { const td = document.createElement("td"); td.textContent = v; tr.append(td); }
+    body.append(tr);
+  }
+}
+["name", "city", "age"].forEach((name, column) => {
+  document.getElementById("sort-" + name).addEventListener("click", () => {
+    ascending = sortColumn === column ? !ascending : true;
+    sortColumn = column;
+    rows.sort((a, b) => {
+      const order = typeof a[column] === "number" ? a[column] - b[column] : a[column].localeCompare(b[column]);
+      return ascending ? order : -order;
+    });
+    render();
+  });
+});
+document.getElementById("filter").addEventListener("input", render);
+render();
+</script>
+</body>
+</html>

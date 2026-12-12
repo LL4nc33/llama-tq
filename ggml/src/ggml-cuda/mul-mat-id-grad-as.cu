@@ -22,6 +22,7 @@ __global__ void k_mul_mat_id_grad_as(
         const int64_t n_used,
         const int64_t n_used_b,
         const int64_t n_tokens,
+        const int64_t ids_stride_t,
         const int64_t grad_c_stride_e,
         const int64_t grad_c_stride_t,
         const int64_t b_stride_e,
@@ -40,7 +41,7 @@ __global__ void k_mul_mat_id_grad_as(
     float acc = 0.0f;
     for (int64_t t = 0; t < n_tokens; ++t) {
         for (int64_t e = 0; e < n_used; ++e) {
-            const int32_t k_route = ids[e + t*n_used];
+            const int32_t k_route = ids[e + t*ids_stride_t];
             if (k_route != (int32_t) k) {
                 continue;
             }
@@ -91,7 +92,10 @@ void ggml_cuda_op_mul_mat_id_grad_as(ggml_backend_cuda_context & ctx, ggml_tenso
     const int64_t dst_stride_k    = dst->nb[2]    / sizeof(float);
 
     GGML_ASSERT(dst->nb[0]    == sizeof(float));
+    GGML_ASSERT(ids->nb[0]    == sizeof(int32_t));
     GGML_ASSERT(grad_c->nb[0] == sizeof(float));
+    // ids is usually a view of the top n_used columns of the expert ranking, so its rows are further apart than n_used
+    const int64_t ids_stride_t = ids->nb[1] / sizeof(int32_t);
     GGML_ASSERT(b->nb[0]      == sizeof(float));
 
     cudaStream_t stream = ctx.stream();
@@ -104,7 +108,7 @@ void ggml_cuda_op_mul_mat_id_grad_as(ggml_backend_cuda_context & ctx, ggml_tenso
 
     k_mul_mat_id_grad_as<<<grid, block, 0, stream>>>(
         grad_c_d, b_d, ids_d, dst_d,
-        D_in, D_out, n_expert, n_used, n_used_b, n_tokens,
+        D_in, D_out, n_expert, n_used, n_used_b, n_tokens, ids_stride_t,
         grad_c_stride_e, grad_c_stride_t,
         b_stride_e, b_stride_t,
         dst_stride_r, dst_stride_k);

@@ -675,6 +675,14 @@ static const struct ggml_type_traits type_traits[GGML_TYPE_COUNT] = {
         .to_float                 = (ggml_to_float_t) dequantize_row_ptq1_0,
         .from_float_ref           = (ggml_from_float_t) quantize_row_ptq1_0_ref,
     },
+    [GGML_TYPE_Q2_0] = {
+        .type_name                = "q2_0",
+        .blck_size                = QK2_0,
+        .type_size                = sizeof(block_q2_0),
+        .is_quantized             = true,
+        .to_float                 = (ggml_to_float_t) dequantize_row_q2_0,
+        .from_float_ref           = (ggml_from_float_t) quantize_row_q2_0_ref,
+    },
     [GGML_TYPE_Q4_0] = {
         .type_name                = "q4_0",
         .blck_size                = QK4_0,
@@ -749,6 +757,14 @@ static const struct ggml_type_traits type_traits[GGML_TYPE_COUNT] = {
         .is_quantized             = true,
         .to_float                 = (ggml_to_float_t) dequantize_row_nvfp4,
         .from_float_ref           = (ggml_from_float_t)quantize_row_nvfp4_ref,
+    },
+    [GGML_TYPE_F8_E4M3] = {
+        .type_name                = "f8_e4m3",
+        .blck_size                = 1,
+        .type_size                = sizeof(ggml_fp8_e4m3_t),
+        .is_quantized             = false,
+        .to_float                 = (ggml_to_float_t) dequantize_row_f8_e4m3,
+        .from_float_ref           = (ggml_from_float_t) quantize_row_f8_e4m3_ref,
     },
     [GGML_TYPE_Q2_K] = {
         .type_name                = "q2_K",
@@ -1226,6 +1242,7 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
     "FLASH_ATTN_BACK",
     "SSM_CONV",
     "SSM_SCAN",
+    "SSM_SCAN_BACK",
     "WIN_PART",
     "WIN_UNPART",
     "GET_REL_POS",
@@ -1238,6 +1255,8 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
     "GATED_DELTA_NET_BACK",
     "DSV4_HC_PRE",
     "DSV4_HC_POST",
+    "LIGHTNING_INDEXER",
+    "TOP_K_MASK",
 
     "UNARY",
 
@@ -1255,7 +1274,7 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
     "GLU",
 };
 
-static_assert(GGML_OP_COUNT == 102, "GGML_OP_COUNT != 102");
+static_assert(GGML_OP_COUNT == 105, "GGML_OP_COUNT != 105");
 
 static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "none",
@@ -1342,6 +1361,7 @@ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "flash_attn_back(x)",
     "ssm_conv(x)",
     "ssm_scan(x)",
+    "ssm_scan_back(s, x, dt, A, B, C, ids, grad)",
     "win_part(x)",
     "win_unpart(x)",
     "get_rel_pos(x)",
@@ -1354,6 +1374,8 @@ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "gated_delta_net_back(q, k, v, g, beta, s, grad)",
     "dsv4_hc_pre(x, weights)",
     "dsv4_hc_post(x, residual, post, comb)",
+    "lightning_indexer(q, k, weights, mask)",
+    "top_k_mask(mask, top_k, score, blocks, extra)",
 
     "unary(x)",
 
@@ -1371,7 +1393,7 @@ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "glu(x)",
 };
 
-static_assert(GGML_OP_COUNT == 102, "GGML_OP_COUNT != 102");
+static_assert(GGML_OP_COUNT == 105, "GGML_OP_COUNT != 105");
 
 static_assert(GGML_OP_POOL_COUNT == 2, "GGML_OP_POOL_COUNT != 2");
 
@@ -1398,9 +1420,10 @@ static const char * GGML_UNARY_OP_NAME[GGML_UNARY_OP_COUNT] = {
     "CEIL",
     "ROUND",
     "TRUNC",
+    "ERF",
 };
 
-static_assert(GGML_UNARY_OP_COUNT == 22, "GGML_UNARY_OP_COUNT != 22");
+static_assert(GGML_UNARY_OP_COUNT == 23, "GGML_UNARY_OP_COUNT != 23");
 
 static const char * GGML_GLU_OP_NAME[GGML_GLU_OP_COUNT] = {
     "REGLU",
@@ -1409,10 +1432,10 @@ static const char * GGML_GLU_OP_NAME[GGML_GLU_OP_COUNT] = {
     "SWIGLU_OAI",
     "GEGLU_ERF",
     "GEGLU_QUICK",
+    "SWIGLU_CLAMP",
 };
 
-static_assert(GGML_GLU_OP_COUNT == 6, "GGML_GLU_OP_COUNT != 6");
-
+static_assert(GGML_GLU_OP_COUNT == 7, "GGML_GLU_OP_COUNT != 7");
 
 static_assert(sizeof(struct ggml_object)%GGML_MEM_ALIGN == 0, "ggml_object size must be a multiple of GGML_MEM_ALIGN");
 static_assert(sizeof(struct ggml_tensor)%GGML_MEM_ALIGN == 0, "ggml_tensor size must be a multiple of GGML_MEM_ALIGN");
@@ -1592,11 +1615,13 @@ enum ggml_type ggml_ftype_to_ggml_type(enum ggml_ftype ftype) {
         case GGML_FTYPE_MOSTLY_Q1_0:          wtype = GGML_TYPE_Q1_0;  break;
         case GGML_FTYPE_MOSTLY_PQ2_0:         wtype = GGML_TYPE_PQ2_0;  break;
         case GGML_FTYPE_MOSTLY_PTQ1_0:        wtype = GGML_TYPE_PTQ1_0; break;
+        case GGML_FTYPE_MOSTLY_Q2_0:          wtype = GGML_TYPE_Q2_0;  break;
         case GGML_FTYPE_MOSTLY_Q5_0:          wtype = GGML_TYPE_Q5_0;  break;
         case GGML_FTYPE_MOSTLY_Q5_1:          wtype = GGML_TYPE_Q5_1;  break;
         case GGML_FTYPE_MOSTLY_Q8_0:          wtype = GGML_TYPE_Q8_0;  break;
         case GGML_FTYPE_MOSTLY_MXFP4:         wtype = GGML_TYPE_MXFP4; break;
         case GGML_FTYPE_MOSTLY_NVFP4:         wtype = GGML_TYPE_NVFP4; break;
+        case GGML_FTYPE_MOSTLY_F8_E4M3:       wtype = GGML_TYPE_F8_E4M3; break;
         case GGML_FTYPE_MOSTLY_Q2_K:          wtype = GGML_TYPE_Q2_K;  break;
         case GGML_FTYPE_MOSTLY_Q3_K:          wtype = GGML_TYPE_Q3_K;  break;
         case GGML_FTYPE_MOSTLY_Q4_K:          wtype = GGML_TYPE_Q4_K;  break;
@@ -2574,6 +2599,20 @@ struct ggml_tensor * ggml_softplus_inplace(
     return ggml_unary_inplace(ctx, a, GGML_UNARY_OP_SOFTPLUS);
 }
 
+// ggml_erf
+
+struct ggml_tensor * ggml_erf(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * a) {
+    return ggml_unary(ctx, a, GGML_UNARY_OP_ERF);
+}
+
+struct ggml_tensor * ggml_erf_inplace(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * a) {
+    return ggml_unary_inplace(ctx, a, GGML_UNARY_OP_ERF);
+}
+
 // ggml_sin
 
 static struct ggml_tensor * ggml_sin_impl(
@@ -3274,6 +3313,17 @@ struct ggml_tensor * ggml_swiglu_oai(
     return result;
 }
 
+struct ggml_tensor * ggml_swiglu_clamp(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * a,
+        struct ggml_tensor  * b,
+        float                 limit) {
+    struct ggml_tensor * result = ggml_glu_impl(ctx, a, b, GGML_GLU_OP_SWIGLU_CLAMP, false);
+    ggml_set_op_params_f32(result, 3, limit);
+
+    return result;
+}
+
 // ggml_norm
 
 static struct ggml_tensor * ggml_norm_impl(
@@ -3418,6 +3468,87 @@ struct ggml_tensor * ggml_l2_norm_inplace(
         struct ggml_tensor  * a,
         float                 eps) {
     return ggml_l2_norm_impl(ctx, a, eps, true);
+}
+
+// ggml_prec
+
+bool ggml_prec_set_acc(
+        struct ggml_tensor * a,
+        enum ggml_prec       prec) {
+    switch (a->op) {
+        case GGML_OP_MUL_MAT:
+        case GGML_OP_MUL_MAT_ID:
+            {
+                const int32_t prec_i32 = (int32_t) prec;
+                ggml_set_op_params_i32(a, 0, prec_i32);
+            }
+            break;
+        case GGML_OP_FLASH_ATTN_EXT:
+            {
+                const int32_t prec_i32 = (int32_t) prec;
+                ggml_set_op_params_i32(a, 3, prec_i32);
+            }
+            break;
+        default:
+            return false;
+    };
+
+    return true;
+}
+
+bool ggml_prec_set_src(
+        struct ggml_tensor * a,
+        enum ggml_prec       prec,
+        int                  idx) {
+    GGML_ASSERT(idx >= 0 && idx < GGML_MAX_SRC);
+
+    switch (a->op) {
+        case GGML_OP_MUL_MAT:
+        case GGML_OP_MUL_MAT_ID:
+            {
+                if (idx != 1) {
+                    return false;
+                }
+
+                const int32_t prec_i32 = (int32_t) prec;
+                ggml_set_op_params_i32(a, 2 + idx, prec_i32);
+            }
+            break;
+        default:
+            return false;
+    };
+
+    return true;
+}
+
+enum ggml_prec ggml_prec_get_acc(
+        const struct ggml_tensor * a) {
+    switch (a->op) {
+        case GGML_OP_MUL_MAT:
+        case GGML_OP_MUL_MAT_ID:
+            return (enum ggml_prec) ggml_get_op_params_i32(a, 0);
+        case GGML_OP_FLASH_ATTN_EXT:
+            return (enum ggml_prec) ggml_get_op_params_i32(a, 3);
+        default:
+            return GGML_PREC_UNDEFINED;
+    };
+}
+
+enum ggml_prec ggml_prec_get_src(
+        const struct ggml_tensor * a,
+        int                        idx) {
+    GGML_ASSERT(idx >= 0 && idx < GGML_MAX_SRC);
+
+    switch (a->op) {
+        case GGML_OP_MUL_MAT:
+        case GGML_OP_MUL_MAT_ID:
+            if (idx != 1) {
+                return GGML_PREC_UNDEFINED;
+            }
+            return (enum ggml_prec) ggml_get_op_params_i32(a, 2 + idx);
+        default:
+            return GGML_PREC_UNDEFINED;
+    };
 }
 
 // ggml_mul_mat
@@ -3593,6 +3724,7 @@ struct ggml_tensor * ggml_quantize_dequantize_fake(
         enum   ggml_type      target_quant) {
     GGML_ASSERT(a->type == GGML_TYPE_F32 && "fake_quant input must be F32");
     GGML_ASSERT(ggml_is_quantized(target_quant) && "target_quant must be a quantized type");
+    GGML_ASSERT(a->ne[0] % ggml_blck_size(target_quant) == 0 && "fake_quant rows must be whole blocks of target_quant");
 
     struct ggml_tensor * result = ggml_dup_tensor(ctx, a);
     result->op           = GGML_OP_QUANTIZE_DEQUANTIZE_FAKE;
@@ -5703,6 +5835,40 @@ void ggml_flash_attn_ext_add_sinks(
     a->src[4] = sinks;
 }
 
+void ggml_flash_attn_ext_set_bias(
+        struct ggml_tensor * a,
+        struct ggml_tensor * bias,
+        struct ggml_tensor * bias_idxs) {
+    ggml_flash_attn_ext_add_indexed_bias(a, bias, bias_idxs);
+}
+
+bool ggml_flash_attn_ext_has_indexed_bias(const struct ggml_tensor * a) {    
+    return a->op == GGML_OP_FLASH_ATTN_EXT && ggml_get_op_params_i32(a, 5) != 0;
+}
+
+void ggml_flash_attn_ext_add_indexed_bias(
+        struct ggml_tensor * a,
+        struct ggml_tensor * table,
+        struct ggml_tensor * indices) {
+    GGML_ASSERT(a->op == GGML_OP_FLASH_ATTN_EXT);
+    GGML_ASSERT((table == NULL) == (indices == NULL));
+    a->src[6] = table;
+    a->src[7] = indices;
+    ggml_set_op_params_i32(a, 5, table != NULL);
+    if (!table) {
+        return;
+    }
+
+    const struct ggml_tensor * q = a->src[0];
+    const struct ggml_tensor * mask = a->src[3];
+    GGML_ASSERT(mask && mask->ne[0] == (a->src[5] ? a->src[5]->ne[0] : a->src[1]->ne[1]) && mask->ne[1] == q->ne[1]);
+    GGML_ASSERT(mask->ne[2] == 1 && mask->ne[3] == q->ne[3]);
+    GGML_ASSERT(table->type == GGML_TYPE_F32 && ggml_is_contiguous(table));
+    GGML_ASSERT(table->ne[1] == q->ne[2] && table->ne[0] > 0 && table->ne[2] == q->ne[1]*q->ne[3] && table->ne[3] == 1);
+    GGML_ASSERT(indices->type == GGML_TYPE_I32 && ggml_is_contiguous(indices) && ggml_is_matrix(indices));
+    GGML_ASSERT(indices->ne[0] == mask->ne[0] && indices->ne[1] == table->ne[2]);
+}
+
 // ggml_flash_attn_back
 
 struct ggml_tensor * ggml_flash_attn_back(
@@ -5844,6 +6010,39 @@ struct ggml_tensor * ggml_ssm_scan(
     result->src[4] = B;
     result->src[5] = C;
     result->src[6] = ids;
+
+    return result;
+}
+
+// ggml_ssm_scan_back
+
+struct ggml_tensor * ggml_ssm_scan_back(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * s,
+        struct ggml_tensor  * x,
+        struct ggml_tensor  * dt,
+        struct ggml_tensor  * A,
+        struct ggml_tensor  * B,
+        struct ggml_tensor  * C,
+        struct ggml_tensor  * ids,
+        struct ggml_tensor  * grad) {
+    const int64_t n_s = s->ne[0]*s->ne[1]*s->ne[2]*ids->ne[0]; // initial states of the sequences
+
+    GGML_ASSERT(grad->type == GGML_TYPE_F32 && ggml_is_contiguous(grad));
+    GGML_ASSERT(ggml_nelements(grad) == ggml_nelements(x) + n_s);
+
+    const int64_t n = ggml_nelements(x) + ggml_nelements(dt) + ggml_nelements(A) + ggml_nelements(B) + ggml_nelements(C) + n_s;
+    struct ggml_tensor * result = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n);
+
+    result->op     = GGML_OP_SSM_SCAN_BACK;
+    result->src[0] = s;
+    result->src[1] = x;
+    result->src[2] = dt;
+    result->src[3] = A;
+    result->src[4] = B;
+    result->src[5] = C;
+    result->src[6] = ids;
+    result->src[7] = grad;
 
     return result;
 }
@@ -6670,6 +6869,101 @@ struct ggml_tensor * ggml_dsv4_hc_post(
     return result;
 }
 
+struct ggml_tensor * ggml_dsv4_hc_post_gated(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * x,
+        struct ggml_tensor  * residual,
+        struct ggml_tensor  * post_logits,
+        float                 scale_in,
+        float                 scale_out) {
+    struct ggml_tensor * result = ggml_dsv4_hc_post(ctx, x, residual, post_logits, NULL);
+
+    // op params: [0] gated flag, [1] scale_in, [2] scale_out; all zero for the plain hc_post
+    ggml_set_op_params_i32(result, 0, 1);
+    ggml_set_op_params_f32(result, 1, scale_in);
+    ggml_set_op_params_f32(result, 2, scale_out);
+
+    return result;
+}
+
+// ggml_lightning_indexer
+
+struct ggml_tensor * ggml_lightning_indexer(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * q,
+        struct ggml_tensor  * k,
+        struct ggml_tensor  * weights,
+        struct ggml_tensor  * mask) {
+
+    GGML_ASSERT(       q->type == GGML_TYPE_F32);
+    GGML_ASSERT( weights->type == GGML_TYPE_F32);
+    GGML_ASSERT(    mask->type == GGML_TYPE_F16);
+    GGML_ASSERT(      q->ne[0] == k->ne[0]);
+    GGML_ASSERT(   mask->ne[0] == k->ne[2]);
+    GGML_ASSERT(      q->ne[1] == weights->ne[0]);
+    GGML_ASSERT(      k->ne[1] == 1);
+    GGML_ASSERT(   mask->ne[1] == q->ne[2]);
+    GGML_ASSERT(      q->ne[2] == weights->ne[1]);
+    GGML_ASSERT(weights->ne[2] == 1);
+    GGML_ASSERT(   mask->ne[2] == 1);
+    GGML_ASSERT(      q->ne[3] == k->ne[3]);
+    GGML_ASSERT(      k->ne[3] == weights->ne[3]);
+    GGML_ASSERT(weights->ne[3] % mask->ne[3] == 0);
+
+    int64_t ne[4] = { k->ne[2], q->ne[2], 1, q->ne[3] };
+    struct ggml_tensor * result = ggml_new_tensor(ctx, GGML_TYPE_F32, 4, ne);
+
+    result->op   = GGML_OP_LIGHTNING_INDEXER;
+    result->src[0] = q;
+    result->src[1] = k;
+    result->src[2] = weights;
+    result->src[3] = mask;
+
+    return result;
+}
+
+// ggml_top_k_mask
+
+struct ggml_tensor * ggml_top_k_mask(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * mask,
+        struct ggml_tensor  * top_k,
+        struct ggml_tensor  * score,
+        struct ggml_tensor  * blocks,
+        struct ggml_tensor  * extra) {
+    GGML_ASSERT(mask->type == GGML_TYPE_F16 || mask->type == GGML_TYPE_F32);
+    GGML_ASSERT(mask->nb[0] == ggml_type_size(mask->type));
+    GGML_ASSERT(top_k->type == GGML_TYPE_I32);
+    GGML_ASSERT(top_k->ne[1] % mask->ne[1] == 0 && top_k->ne[2] % mask->ne[2] == 0 && top_k->ne[3] % mask->ne[3] == 0);
+
+    if (score) {
+        GGML_ASSERT(score->type == GGML_TYPE_F32);
+        GGML_ASSERT(score->ne[1] == top_k->ne[1] && score->ne[2] == top_k->ne[2] && score->ne[3] == top_k->ne[3]);
+    }
+
+    if (blocks) {
+        GGML_ASSERT(blocks->type == GGML_TYPE_I32);
+        GGML_ASSERT(blocks->ne[2] == 1 && blocks->ne[3] == 1);
+        GGML_ASSERT(!score || blocks->ne[1] == score->ne[0]);
+    }
+
+    if (extra) {
+        GGML_ASSERT(extra->type == GGML_TYPE_I32);
+        GGML_ASSERT(extra->ne[1] == top_k->ne[1] && extra->ne[2] == top_k->ne[2] && extra->ne[3] == top_k->ne[3]);
+    }
+
+    struct ggml_tensor * result = ggml_new_tensor_4d(ctx, mask->type, mask->ne[0], top_k->ne[1], top_k->ne[2], top_k->ne[3]);
+
+    result->op     = GGML_OP_TOP_K_MASK;
+    result->src[0] = mask;
+    result->src[1] = top_k;
+    result->src[2] = score;
+    result->src[3] = blocks;
+    result->src[4] = extra;
+
+    return result;
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 
 struct ggml_hash_set ggml_hash_set_new(size_t size) {
@@ -6808,6 +7102,40 @@ static void ggml_sub_or_set(
     }
     ggml_format_name(cgraph->grads[isrc], "grad for %s", src->name);
     ggml_build_forward_expand(cgraph, cgraph->grads[isrc]);
+}
+
+// derivatives of the GELU variants, element-wise in x
+
+// gelu(x) = 0.5*x*(1 + t), t = tanh(c*x*(1 + A*x^2)), c = sqrt(2/pi):
+// gelu'(x) = 0.5*(1 + t) + 0.5*c*x*(1 - t^2)*(1 + 3*A*x^2)
+static struct ggml_tensor * ggml_gelu_derivative(struct ggml_context * ctx, struct ggml_tensor * x) {
+    const float A = 0.044715f;
+    const float c = 0.79788456080286535587989211986876f;
+    x = ggml_is_contiguous(x) ? x : ggml_cont(ctx, x);
+    struct ggml_tensor * x2    = ggml_sqr(ctx, x);
+    struct ggml_tensor * t     = ggml_tanh(ctx, ggml_scale(ctx, ggml_mul(ctx, x, ggml_scale_bias(ctx, x2, A, 1.0f)), c));
+    struct ggml_tensor * term1 = ggml_scale_bias(ctx, t, 0.5f, 0.5f);
+    struct ggml_tensor * term2 = ggml_scale(ctx, ggml_mul(ctx, ggml_mul(ctx, x,
+        ggml_scale_bias(ctx, ggml_sqr(ctx, t), -1.0f, 1.0f)), ggml_scale_bias(ctx, x2, 3.0f*A, 1.0f)), 0.5f*c);
+    return ggml_add(ctx, term1, term2);
+}
+
+// gelu_erf(x) = x*Phi(x), Phi(x) = 0.5*(1 + erf(x/sqrt(2))):
+// gelu_erf'(x) = Phi(x) + x*exp(-x^2/2)/sqrt(2*pi)
+static struct ggml_tensor * ggml_gelu_erf_derivative(struct ggml_context * ctx, struct ggml_tensor * x) {
+    x = ggml_is_contiguous(x) ? x : ggml_cont(ctx, x);
+    struct ggml_tensor * cdf = ggml_scale_bias(ctx, ggml_erf(ctx, ggml_scale(ctx, x, 0.70710678118654752440f)), 0.5f, 0.5f);
+    struct ggml_tensor * pdf = ggml_scale(ctx, ggml_exp(ctx, ggml_scale(ctx, ggml_sqr(ctx, x), -0.5f)), 0.39894228040143267794f);
+    return ggml_add(ctx, cdf, ggml_mul(ctx, x, pdf));
+}
+
+// gelu_quick(x) = x*s, s = sigmoid(k*x), k = 1.702:
+// gelu_quick'(x) = s + k*x*s*(1 - s)
+static struct ggml_tensor * ggml_gelu_quick_derivative(struct ggml_context * ctx, struct ggml_tensor * x) {
+    const float k = 1.702f;
+    x = ggml_is_contiguous(x) ? x : ggml_cont(ctx, x);
+    struct ggml_tensor * s = ggml_sigmoid(ctx, ggml_scale(ctx, x, k));
+    return ggml_add(ctx, s, ggml_scale(ctx, ggml_mul(ctx, x, ggml_mul(ctx, s, ggml_scale_bias(ctx, s, -1.0f, 1.0f))), k));
 }
 
 static void ggml_compute_backward(
@@ -6959,6 +7287,17 @@ static void ggml_compute_backward(
                 ggml_add_or_set(ctx, cgraph, isrc0, ggml_repeat(ctx, grad, src0));
             }
         } break;
+        case GGML_OP_NORM: {
+            // a layer norm is the rms norm of the centered input: the gradient of the rms norm, centered once more
+            if (src0_needs_grads) {
+                float eps;
+                memcpy(&eps, tensor->op_params, sizeof(float));
+                struct ggml_tensor * x  = ggml_is_contiguous(src0) ? src0 : ggml_cont(ctx, src0);
+                struct ggml_tensor * xc = ggml_sub(ctx, x, ggml_mean(ctx, x));
+                struct ggml_tensor * dc = ggml_rms_norm_back(ctx, ggml_is_contiguous(grad) ? grad : ggml_cont(ctx, grad), xc, eps);
+                ggml_add_or_set(ctx, cgraph, isrc0, ggml_sub(ctx, dc, ggml_mean(ctx, dc)));
+            }
+        } break;
         case GGML_OP_RMS_NORM: {
             if (src0_needs_grads) {
                 float eps;
@@ -7053,7 +7392,8 @@ static void ggml_compute_backward(
             if (src0_needs_grads) {
                 float s;
                 memcpy(&s, tensor->op_params, sizeof(float));
-                ggml_add_or_set(ctx, cgraph, isrc0, ggml_scale_impl(ctx, grad, s, 0.0, false));
+                // the gradient can arrive strided (e.g. through a permute of the scaled tensor); scale takes rows
+                ggml_add_or_set(ctx, cgraph, isrc0, ggml_scale_impl(ctx, ggml_is_padded_1d(grad) ? grad : ggml_cont(ctx, grad), s, 0.0, false));
             }
         } break;
         case GGML_OP_CLAMP: {
@@ -7295,8 +7635,12 @@ static void ggml_compute_backward(
                         ggml_sub_or_set(ctx, cgraph, isrc0, grad);
                     }
                 } break;
-                case GGML_UNARY_OP_STEP: {
-                    // noop
+                case GGML_UNARY_OP_STEP:
+                case GGML_UNARY_OP_FLOOR:
+                case GGML_UNARY_OP_CEIL:
+                case GGML_UNARY_OP_ROUND:
+                case GGML_UNARY_OP_TRUNC: {
+                    // noop: piecewise constant, no gradient
                 } break;
                 case GGML_UNARY_OP_RELU: {
                     if (src0_needs_grads) {
@@ -7306,6 +7650,30 @@ static void ggml_compute_backward(
                 case GGML_UNARY_OP_SILU: {
                     if (src0_needs_grads) {
                         ggml_add_or_set(ctx, cgraph, isrc0, ggml_silu_back(ctx, grad, src0));
+                    }
+                } break;
+                case GGML_UNARY_OP_GELU: {
+                    if (src0_needs_grads) {
+                        ggml_add_or_set(ctx, cgraph, isrc0, ggml_mul(ctx, grad, ggml_gelu_derivative(ctx, src0)));
+                    }
+                } break;
+                case GGML_UNARY_OP_GELU_ERF: {
+                    if (src0_needs_grads) {
+                        ggml_add_or_set(ctx, cgraph, isrc0, ggml_mul(ctx, grad, ggml_gelu_erf_derivative(ctx, src0)));
+                    }
+                } break;
+                case GGML_UNARY_OP_GELU_QUICK: {
+                    if (src0_needs_grads) {
+                        ggml_add_or_set(ctx, cgraph, isrc0, ggml_mul(ctx, grad, ggml_gelu_quick_derivative(ctx, src0)));
+                    }
+                } break;
+                case GGML_UNARY_OP_ERF: {
+                    // d erf(x) = 2/sqrt(pi)*exp(-x^2)
+                    if (src0_needs_grads) {
+                        struct ggml_tensor * x = ggml_is_contiguous(src0) ? src0 : ggml_cont(ctx, src0);
+                        struct ggml_tensor * d = ggml_scale(ctx, ggml_exp(ctx, ggml_scale(ctx, ggml_sqr(ctx, x), -1.0f)),
+                            1.12837916709551257390f);
+                        ggml_add_or_set(ctx, cgraph, isrc0, ggml_mul(ctx, grad, d));
                     }
                 } break;
                 case GGML_UNARY_OP_EXP: {
@@ -7341,11 +7709,41 @@ static void ggml_compute_backward(
                         ggml_add_or_set(ctx, cgraph, isrc0, ggml_mul(ctx, grad, one_m_t2));
                     }
                 } break;
+                case GGML_UNARY_OP_XIELU: {
+                    // x > 0: 2 alpha_p x + beta; x <= 0: alpha_n (exp(min(x, eps)) [x < eps] - 1) + beta
+                    // (clamp works in place, so it gets a copy of x)
+                    if (src0_needs_grads) {
+                        const float alpha_n = ggml_get_op_params_f32(tensor, 1);
+                        const float alpha_p = ggml_get_op_params_f32(tensor, 2);
+                        const float beta    = ggml_get_op_params_f32(tensor, 3);
+                        const float eps     = ggml_get_op_params_f32(tensor, 4);
+                        struct ggml_tensor * pos = ggml_scale_bias(ctx, src0, 2.0f*alpha_p, beta);
+                        struct ggml_tensor * below_eps = ggml_step(ctx, ggml_scale_bias(ctx, src0, -1.0f, eps));
+                        struct ggml_tensor * e = ggml_mul(ctx, ggml_exp(ctx, ggml_clamp(ctx, ggml_cont(ctx, src0), -FLT_MAX, eps)), below_eps);
+                        struct ggml_tensor * neg = ggml_scale_bias(ctx, e, alpha_n, beta - alpha_n);
+                        struct ggml_tensor * d = ggml_add(ctx, neg, ggml_mul(ctx, ggml_step(ctx, src0), ggml_sub(ctx, pos, neg)));
+                        ggml_add_or_set(ctx, cgraph, isrc0, ggml_mul(ctx, grad, d));
+                    }
+                } break;
                 default: {
                     fprintf(stderr, "%s: unsupported unary op for backward pass: %s\n",
                         __func__, ggml_unary_op_name(ggml_get_unary_op(tensor)));
                     GGML_ABORT("fatal error");
                 } //break;
+            }
+        } break;
+        case GGML_OP_TRI: {
+            // a mask: the gradient keeps the same triangle
+            if (src0_needs_grads) {
+                ggml_add_or_set(ctx, cgraph, isrc0, ggml_tri(ctx, ggml_cont(ctx, grad), (enum ggml_tri_type) ggml_get_op_params_i32(tensor, 0)));
+            }
+        } break;
+        case GGML_OP_CUMSUM: {
+            // the gradient of element i is the sum of the output gradients from i to the end of the row
+            if (src0_needs_grads) {
+                struct ggml_tensor * g = ggml_is_contiguous(grad) ? grad : ggml_cont(ctx, grad);
+                struct ggml_tensor * total = ggml_repeat(ctx, ggml_sum_rows(ctx, g), g);
+                ggml_add_or_set(ctx, cgraph, isrc0, ggml_add(ctx, ggml_sub(ctx, total, ggml_cumsum(ctx, g)), g));
             }
         } break;
         case GGML_OP_ADD_ID: {
@@ -7405,6 +7803,43 @@ static void ggml_compute_backward(
                 ggml_add_or_set(ctx, cgraph, isrc1, dw);
             }
         } break;
+        case GGML_OP_SSM_SCAN: {
+            // src0 s (states, rows selected by ids), src1 x, src2 dt, src3 A, src4 B, src5 C, src6 ids
+            struct ggml_tensor * srcs[6] = { src0, src1, src2, tensor->src[3], tensor->src[4], tensor->src[5] };
+            size_t isrcs[6];
+            bool   needs[6];
+            bool   any = false;
+            for (int j = 0; j < 6; ++j) {
+                isrcs[j] = ggml_hash_find(hash_set, srcs[j]);
+                needs[j] = isrcs[j] != GGML_HASHSET_FULL && ggml_bitset_get(hash_set->used, isrcs[j]) && grads_needed[isrcs[j]];
+                any = any || needs[j];
+            }
+            if (!any) {
+                break;
+            }
+            struct ggml_tensor * ids  = tensor->src[6];
+            struct ggml_tensor * back = ggml_ssm_scan_back(ctx, src0, src1, src2, srcs[3], srcs[4], srcs[5], ids,
+                ggml_is_contiguous(grad) ? grad : ggml_cont(ctx, grad));
+            // the parts of x, dt, A, B, C follow each other in that order, each contiguous in the shape of its source
+            size_t offset = 0;
+            for (int j = 1; j < 6; ++j) {
+                struct ggml_tensor * t = srcs[j];
+                if (needs[j]) {
+                    struct ggml_tensor * part = ggml_view_4d(ctx, back, t->ne[0], t->ne[1], t->ne[2], t->ne[3],
+                        t->ne[0]*sizeof(float), t->ne[0]*t->ne[1]*sizeof(float), t->ne[0]*t->ne[1]*t->ne[2]*sizeof(float), offset);
+                    ggml_add_or_set(ctx, cgraph, isrcs[j], ggml_cont(ctx, part));
+                }
+                offset += ggml_nelements(t)*sizeof(float);
+            }
+            if (needs[0]) {
+                // the initial state of sequence i was row ids[i] of s: scatter the state gradients back to those rows
+                const int64_t n_state = src0->ne[0]*src0->ne[1]*src0->ne[2];
+                struct ggml_tensor * ds = ggml_view_2d(ctx, back, n_state, ids->ne[0], n_state*sizeof(float), offset);
+                struct ggml_tensor * dsrc0 = ggml_get_rows_back(ctx, ggml_cont(ctx, ds), ids,
+                    ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_state, src0->ne[3]));
+                ggml_add_or_set(ctx, cgraph, isrcs[0], ggml_reshape(ctx, dsrc0, src0));
+            }
+        } break;
         case GGML_OP_DSV4_HC_PRE: {
             // result[i, t] = scale*sum_h x[i, h, t]*w(h, t), w = weights[h, t] or sigmoid(gate[i, h, t])
             const float scale = ggml_get_op_params_f32(tensor, 0);
@@ -7444,14 +7879,26 @@ static void ggml_compute_backward(
                 ggml_bitset_get(cgraph->visited_hash_set.used, icomb) && grads_needed[icomb];
             const int64_t n_embd   = src0->ne[0];
             const int64_t n_tokens = src0->ne[1];
+            // ggml_dsv4_hc_post_gated: post = scale_out*sigmoid(scale_in*logits), src2 holds the logits
+            const bool  gated     = ggml_get_op_params_i32(tensor, 0) != 0;
+            const float scale_in  = ggml_get_op_params_f32(tensor, 1);
+            const float scale_out = ggml_get_op_params_f32(tensor, 2);
+            struct ggml_tensor * sig  = gated ? ggml_sigmoid(ctx, ggml_scale(ctx, src2, scale_in)) : NULL;
+            struct ggml_tensor * post = gated ? ggml_scale(ctx, sig, scale_out) : src2;
             if (src0_needs_grads) {
                 // sum_d grad[i, d, t]*post[d, t]
-                ggml_add_or_set(ctx, cgraph, isrc0, ggml_dsv4_hc_pre(ctx, grad, src2));
+                ggml_add_or_set(ctx, cgraph, isrc0, ggml_dsv4_hc_pre(ctx, grad, post));
             }
             if (src2_needs_grads) {
                 struct ggml_tensor * x3 = ggml_reshape_3d(ctx, src0, n_embd, 1, n_tokens);
                 struct ggml_tensor * gp = ggml_sum_rows(ctx, ggml_mul(ctx, grad, x3)); // [1, hc, n_tokens]
-                ggml_add_or_set(ctx, cgraph, isrc2, ggml_reshape_2d(ctx, gp, src2->ne[0], src2->ne[1]));
+                gp = ggml_reshape_2d(ctx, gp, src2->ne[0], src2->ne[1]);
+                if (gated) {
+                    // d post / d logits = scale_out*scale_in*s*(1 - s)
+                    struct ggml_tensor * ds = ggml_sub(ctx, sig, ggml_sqr(ctx, sig));
+                    gp = ggml_scale(ctx, ggml_mul(ctx, gp, ds), scale_out*scale_in);
+                }
+                ggml_add_or_set(ctx, cgraph, isrc2, gp);
             }
             if (src1_needs_grads) {
                 if (comb) {
@@ -7542,83 +7989,123 @@ static void ggml_compute_backward(
             GGML_ASSERT(!src1_needs_grads && "backward pass for labels not implemented");
         } break;
         case GGML_OP_GLU: {
+            // out = f(a) * b: in the split form a = src0 and b = src1, in the fused form a and b are the two halves
+            // of each row of src0 (a first unless swapped, an odd last element is unused)
+            const bool fused   = src1 == NULL;
+            const bool swapped = ggml_get_op_params_i32(tensor, 1) != 0;
+            const bool need_a  = src0_needs_grads;
+            const bool need_b  = fused ? src0_needs_grads : src1_needs_grads;
+            if (!need_a && !need_b) {
+                break;
+            }
+            struct ggml_tensor * a;
+            struct ggml_tensor * b;
+            if (fused) {
+                const int64_t nc  = tensor->ne[0];
+                const size_t  off = nc*ggml_element_size(src0);
+                a = ggml_cont(ctx, ggml_view_4d(ctx, src0, nc, src0->ne[1], src0->ne[2], src0->ne[3],
+                    src0->nb[1], src0->nb[2], src0->nb[3], swapped ? off : 0));
+                b = ggml_cont(ctx, ggml_view_4d(ctx, src0, nc, src0->ne[1], src0->ne[2], src0->ne[3],
+                    src0->nb[1], src0->nb[2], src0->nb[3], swapped ? 0 : off));
+            } else {
+                a = ggml_is_contiguous(src0) ? src0 : ggml_cont(ctx, src0);
+                b = ggml_is_contiguous(src1) ? src1 : ggml_cont(ctx, src1);
+            }
+            struct ggml_tensor * da = NULL; // gradient of a
+            struct ggml_tensor * db = NULL; // gradient of b
             switch (ggml_get_glu_op(tensor)) {
                 case GGML_GLU_OP_SWIGLU: {
-                    if (src0_needs_grads) {
-                        GGML_ASSERT(src1 && "backward pass only implemented for split swiglu");
-                        ggml_add_or_set(ctx, cgraph, isrc0, ggml_silu_back(ctx, ggml_mul(ctx, grad, src1), src0));
+                    if (need_a) {
+                        da = ggml_silu_back(ctx, ggml_mul(ctx, grad, b), a);
                     }
-                    if (src1_needs_grads) {
-                        ggml_add_or_set(ctx, cgraph, isrc1, ggml_mul(ctx, ggml_silu(ctx, src0), grad));
+                    if (need_b) {
+                        db = ggml_mul(ctx, ggml_silu(ctx, a), grad);
                     }
                 } break;
                 case GGML_GLU_OP_GEGLU: {
-                    // gelu(a) * b with the tanh approximation of gelu (Gemma):
-                    // gelu'(x) = 0.5*(1 + t) + 0.5*c*x*(1 - t^2)*(1 + 3*A*x^2),  t = tanh(c*x*(1 + A*x^2))
-                    GGML_ASSERT(src1 && "backward pass only implemented for split geglu");
-                    if (src0_needs_grads) {
-                        struct ggml_tensor * src0c = ggml_is_contiguous(src0) ? src0 : ggml_cont(ctx, src0);
-                        const float A = 0.044715f;
-                        const float c = 0.79788456080286535587989211986876f; // sqrt(2/pi)
-                        struct ggml_tensor * x2    = ggml_sqr(ctx, src0c);
-                        struct ggml_tensor * t     = ggml_tanh(ctx, ggml_scale(ctx, ggml_mul(ctx, src0c, ggml_scale_bias(ctx, x2, A, 1.0f)), c));
-                        struct ggml_tensor * term1 = ggml_scale_bias(ctx, t, 0.5f, 0.5f);
-                        struct ggml_tensor * term2 = ggml_scale(ctx, ggml_mul(ctx, ggml_mul(ctx, src0c,
-                            ggml_scale_bias(ctx, ggml_sqr(ctx, t), -1.0f, 1.0f)), ggml_scale_bias(ctx, x2, 3.0f*A, 1.0f)), 0.5f*c);
-                        ggml_add_or_set(ctx, cgraph, isrc0, ggml_mul(ctx, ggml_mul(ctx, grad, src1), ggml_add(ctx, term1, term2)));
+                    if (need_a) {
+                        da = ggml_mul(ctx, ggml_mul(ctx, grad, b), ggml_gelu_derivative(ctx, a));
                     }
-                    if (src1_needs_grads) {
-                        ggml_add_or_set(ctx, cgraph, isrc1, ggml_mul(ctx, ggml_gelu(ctx, src0), grad));
+                    if (need_b) {
+                        db = ggml_mul(ctx, ggml_gelu(ctx, a), grad);
                     }
                 } break;
-                case GGML_GLU_OP_REGLU: {
-                    GGML_ASSERT(src1 && "backward pass only implemented for split reglu");
-                    if (src0_needs_grads) {
-                        ggml_add_or_set(ctx, cgraph, isrc0, ggml_mul(ctx, ggml_mul(ctx, grad, src1), ggml_step(ctx, src0)));
+                case GGML_GLU_OP_GEGLU_ERF: {
+                    if (need_a) {
+                        da = ggml_mul(ctx, ggml_mul(ctx, grad, b), ggml_gelu_erf_derivative(ctx, a));
                     }
-                    if (src1_needs_grads) {
-                        ggml_add_or_set(ctx, cgraph, isrc1, ggml_mul(ctx, ggml_relu(ctx, src0), grad));
+                    if (need_b) {
+                        db = ggml_mul(ctx, ggml_gelu_erf(ctx, a), grad);
                     }
                 } break;
                 case GGML_GLU_OP_GEGLU_QUICK: {
-                    // x*sigmoid(1.702*x): derivative s + 1.702*x*s*(1 - s)
-                    GGML_ASSERT(src1 && "backward pass only implemented for split geglu_quick");
-                    if (src0_needs_grads) {
-                        struct ggml_tensor * src0c  = ggml_is_contiguous(src0) ? src0 : ggml_cont(ctx, src0);
-                        struct ggml_tensor * s      = ggml_sigmoid(ctx, ggml_scale(ctx, src0c, 1.702f));
-                        struct ggml_tensor * fprime = ggml_add(ctx, s, ggml_scale(ctx,
-                            ggml_mul(ctx, src0c, ggml_mul(ctx, s, ggml_scale_bias(ctx, s, -1.0f, 1.0f))), 1.702f));
-                        ggml_add_or_set(ctx, cgraph, isrc0, ggml_mul(ctx, ggml_mul(ctx, grad, src1), fprime));
+                    if (need_a) {
+                        da = ggml_mul(ctx, ggml_mul(ctx, grad, b), ggml_gelu_quick_derivative(ctx, a));
                     }
-                    if (src1_needs_grads) {
-                        ggml_add_or_set(ctx, cgraph, isrc1, ggml_mul(ctx, ggml_gelu_quick(ctx, src0), grad));
+                    if (need_b) {
+                        db = ggml_mul(ctx, ggml_gelu_quick(ctx, a), grad);
+                    }
+                } break;
+                case GGML_GLU_OP_REGLU: {
+                    if (need_a) {
+                        da = ggml_mul(ctx, ggml_mul(ctx, grad, b), ggml_step(ctx, a));
+                    }
+                    if (need_b) {
+                        db = ggml_mul(ctx, ggml_relu(ctx, a), grad);
+                    }
+                } break;
+                case GGML_GLU_OP_SWIGLU_CLAMP: {
+                    // silu(x) * y with x = min(a, limit), y = clamp(b, -limit, limit)
+                    const float limit = ggml_get_op_params_f32(tensor, 3);
+                    // ggml_clamp runs inplace, so clamp copies and keep the forward inputs intact
+                    struct ggml_tensor * x = ggml_clamp(ctx, ggml_cont(ctx, a), -INFINITY, limit);
+                    if (need_a) {
+                        struct ggml_tensor * y      = ggml_clamp(ctx, ggml_cont(ctx, b), -limit, limit);
+                        struct ggml_tensor * mask_a = ggml_step(ctx, ggml_scale_bias(ctx, a, -1.0f, limit)); // a < limit
+                        da = ggml_mul(ctx, ggml_silu_back(ctx, ggml_mul(ctx, grad, y), x), mask_a);
+                    }
+                    if (need_b) {
+                        struct ggml_tensor * mask_b = ggml_step(ctx, ggml_scale_bias(ctx, ggml_abs(ctx, b), -1.0f, limit)); // |b| < limit
+                        db = ggml_mul(ctx, ggml_mul(ctx, grad, ggml_silu(ctx, x)), mask_b);
                     }
                 } break;
                 case GGML_GLU_OP_SWIGLU_OAI: {
                     // gpt-oss: (x*sigmoid(alpha*x)) * (y + 1) with x = min(a, limit), y = clamp(b, -limit, limit)
-                    GGML_ASSERT(src1 && "backward pass only implemented for split swiglu_oai");
                     const float alpha = ggml_get_op_params_f32(tensor, 2);
                     const float limit = ggml_get_op_params_f32(tensor, 3);
-                    struct ggml_tensor * a = ggml_is_contiguous(src0) ? src0 : ggml_cont(ctx, src0);
-                    struct ggml_tensor * b = ggml_is_contiguous(src1) ? src1 : ggml_cont(ctx, src1);
                     // ggml_clamp runs inplace, so clamp copies and keep the forward inputs intact
                     struct ggml_tensor * x = ggml_clamp(ctx, ggml_cont(ctx, a), -INFINITY, limit);
                     struct ggml_tensor * s = ggml_sigmoid(ctx, ggml_scale(ctx, x, alpha));
-                    if (src0_needs_grads) {
+                    if (need_a) {
                         struct ggml_tensor * y1     = ggml_scale_bias(ctx, ggml_clamp(ctx, ggml_cont(ctx, b), -limit, limit), 1.0f, 1.0f);
                         struct ggml_tensor * gprime = ggml_add(ctx, s, ggml_scale(ctx,
                             ggml_mul(ctx, x, ggml_mul(ctx, s, ggml_scale_bias(ctx, s, -1.0f, 1.0f))), alpha));
                         struct ggml_tensor * mask_a = ggml_step(ctx, ggml_scale_bias(ctx, a, -1.0f, limit)); // a < limit
-                        ggml_add_or_set(ctx, cgraph, isrc0, ggml_mul(ctx, ggml_mul(ctx, ggml_mul(ctx, grad, y1), gprime), mask_a));
+                        da = ggml_mul(ctx, ggml_mul(ctx, ggml_mul(ctx, grad, y1), gprime), mask_a);
                     }
-                    if (src1_needs_grads) {
+                    if (need_b) {
                         struct ggml_tensor * mask_b = ggml_step(ctx, ggml_scale_bias(ctx, ggml_abs(ctx, b), -1.0f, limit)); // |b| < limit
-                        ggml_add_or_set(ctx, cgraph, isrc1, ggml_mul(ctx, ggml_mul(ctx, grad, ggml_mul(ctx, x, s)), mask_b));
+                        db = ggml_mul(ctx, ggml_mul(ctx, grad, ggml_mul(ctx, x, s)), mask_b);
                     }
                 } break;
                 default: {
                     GGML_ABORT("unsupported glu op for backward pass: %s", ggml_glu_op_name(ggml_get_glu_op(tensor)));
                 } //break;
+            }
+            if (fused) {
+                // both halves back into the row layout of src0, zero for an unused odd last element
+                struct ggml_tensor * d = swapped ? ggml_concat(ctx, db, da, 0) : ggml_concat(ctx, da, db, 0);
+                if (d->ne[0] < src0->ne[0]) {
+                    d = ggml_pad(ctx, d, (int) (src0->ne[0] - d->ne[0]), 0, 0, 0);
+                }
+                ggml_add_or_set(ctx, cgraph, isrc0, d);
+            } else {
+                if (da) {
+                    ggml_add_or_set(ctx, cgraph, isrc0, da);
+                }
+                if (db) {
+                    ggml_add_or_set(ctx, cgraph, isrc1, db);
+                }
             }
         } break;
         case GGML_OP_NONE: {
@@ -7627,10 +8114,9 @@ static void ggml_compute_backward(
         case GGML_OP_COUNT:
         default: {
             // For unsupported backward ops, allow graceful skip via env var.
-            // This is used for hybrid Mamba+MoE models (Qwen3.6-A35B etc.) where
-            // certain ops (MUL_MAT_ID, FLASH_ATTN_EXT, SSM_SCAN, SSM_CONV, ...)
-            // have no implemented backward. When all parameters reachable through
-            // those ops are frozen via --train-skip-regex, gradient flow simply
+            // This is used for models with ops that have no implemented backward
+            // (the RWKV and gated linear attention ops). When all parameters reachable
+            // through those ops are frozen via --train-skip-regex, gradient flow simply
             // stops at the boundary (acceptable for LoRA-style sparse training).
             //
             // Fast-path: if NO source needs a gradient, this op has nothing to
@@ -7814,11 +8300,17 @@ void ggml_build_backward_expand(
                 break;
             case GGML_OP_UNARY: {
                 const enum ggml_unary_op uop = ggml_get_unary_op(node);
-                // SGN and STEP unary ops are piecewise constant
-                if (uop == GGML_UNARY_OP_SGN || uop == GGML_UNARY_OP_STEP) {
+                // SGN, STEP and the rounding ops are piecewise constant
+                if (uop == GGML_UNARY_OP_SGN || uop == GGML_UNARY_OP_STEP || uop == GGML_UNARY_OP_FLOOR ||
+                    uop == GGML_UNARY_OP_CEIL || uop == GGML_UNARY_OP_ROUND || uop == GGML_UNARY_OP_TRUNC) {
                     ignore_src[0] = true;
                 }
             } break;
+            case GGML_OP_TOP_K_MASK: // a selection mask, 0 or -inf, is piecewise constant in all of its inputs
+                for (int j = 0; j < GGML_MAX_SRC; ++j) {
+                    ignore_src[j] = true;
+                }
+                break;
 
             // gradients in node->src[1] for one reason or another have no effect on output gradients
             case GGML_OP_CPY:           // gradients in CPY target are irrelevant
@@ -7850,9 +8342,9 @@ void ggml_build_backward_expand(
         }
 
         // inplace operations are currently not supported in the autograd backward graph.
-        // For hybrid Mamba/SSM/RWKV models, when env GGML_BACKWARD_SKIP_INPLACE=1 we degrade
+        // For RWKV models, when env GGML_BACKWARD_SKIP_INPLACE=1 we degrade
         // gracefully by *not* propagating gradients through such ops (they typically belong
-        // to the recurrent state path of Mamba/SSM, whose backward is not implemented in ggml).
+        // to the recurrent state path of RWKV, whose backward is not implemented in ggml).
         // Without the env var we keep the original strict assertion.
         // CLAMP is a view of its input, but its backward only reads the output
         if (node->view_src && node->op != GGML_OP_CPY && node->op != GGML_OP_VIEW &&
@@ -7866,7 +8358,7 @@ void ggml_build_backward_expand(
             if (!skip_inplace) {
                 fprintf(stderr,
                     "ggml_build_backward_expand: inplace op '%s' (view_src='%s', name='%s') reached the autograd path.\n"
-                    "  This typically happens with Mamba/SSM/RWKV recurrent state ops.\n"
+                    "  This typically happens with RWKV recurrent state ops.\n"
                     "  Set GGML_BACKWARD_SKIP_INPLACE=1 to skip gradient propagation through such ops\n"
                     "  (only safe if those parameters are frozen via --train-skip-regex).\n",
                     ggml_op_name(node->op),
@@ -8660,6 +9152,7 @@ size_t ggml_quantize_chunk(
         case GGML_TYPE_Q8_0:    result = quantize_q8_0(src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case GGML_TYPE_MXFP4:   result = quantize_mxfp4(src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case GGML_TYPE_NVFP4:   result = quantize_nvfp4(src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
+        case GGML_TYPE_F8_E4M3: result = quantize_f8_e4m3(src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case GGML_TYPE_Q2_K:    result = quantize_q2_K(src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case GGML_TYPE_Q3_K:    result = quantize_q3_K(src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case GGML_TYPE_Q4_K:    result = quantize_q4_K(src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
@@ -8688,6 +9181,7 @@ size_t ggml_quantize_chunk(
         case GGML_TYPE_VTQ3_3:  quantize_row_vtq3_3_ref(src + start, (block_vtq3_3 *) ((char *) dst + start_row * row_size), n); result = nrows * row_size; break;
         case GGML_TYPE_VTQ4_3:  quantize_row_vtq4_3_ref(src + start, (block_vtq4_3 *) ((char *) dst + start_row * row_size), n); result = nrows * row_size; break;
         case GGML_TYPE_VTQ3_V8: quantize_row_vtq3_v8_ref(src + start, (block_vtq3_v8 *) ((char *) dst + start_row * row_size), n); result = nrows * row_size; break;
+        case GGML_TYPE_Q2_0:    result = quantize_q2_0   (src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case GGML_TYPE_IQ2_XXS: result = quantize_iq2_xxs(src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case GGML_TYPE_IQ2_XS:  result = quantize_iq2_xs (src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case GGML_TYPE_IQ3_XXS: result = quantize_iq3_xxs(src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;

@@ -2,7 +2,7 @@
 
 `llama-finetune` trains LoRA adapters directly on quantized GGUF models (k-quants, IQ quants, MXFP4,
 ternary types) without converting them back to full precision: attention, dense and MoE expert
-feed-forward layers and Gated DeltaNet layers, on one or two GPUs or the CPU, including models whose
+feed-forward layers, Gated DeltaNet and Mamba layers, on one or two GPUs or the CPU, including models whose
 experts sit in host memory. The adapter is written as a `.lora.gguf` that loads with `--lora` and merges
 with `llama-export-lora` (it writes the merged tensors as F16, requantize with `llama-quantize`; split GGUFs cannot
 be merged).
@@ -29,14 +29,27 @@ Training data is JSONL, one example per line:
 ```
 
 Chats are rendered with the model's chat template (`--chat-template` / `--chat-template-file` override
-it) and only the assistant turns are trained, including the template's end-of-turn token. `content`
-may also be `null` or a list of `{"type": "text", "text": ...}` parts; only `role` and `content` are read
-(`tool_calls`, `reasoning_content` and `name` are dropped, so a turn with only tool calls trains as an empty answer).
+it) and only the assistant turns are trained, including the template's end-of-turn token. A line is read like an
+OpenAI-compatible request to `llama-server`: `content` may also be `null` or a list of `{"type": "text", "text": ...}`
+parts, assistant turns may carry `tool_calls` and `reasoning_content`, tool results are `tool` turns, and a `tools` list
+on the line is rendered into the prompt as the server does. Tool calls and reasoning are trained in the model's own
+format; train reasoning with `--reasoning on` and serve it the same way, since the template decides how a reasoning
+block is rendered:
+
+```json
+{"tools": [{"type": "function", "function": {"name": "get_weather", "parameters": {...}}}], "messages": [..., {"role": "assistant", "content": null, "tool_calls": [{"type": "function", "function": {"name": "get_weather", "arguments": "{\"city\": \"Linz\"}"}}]}]}
+```
+
 A line that is not JSON or has neither `messages` nor `text` stops the run with its line number; a chat the template
-cannot render is skipped with its line number, a chat without an assistant turn is skipped and counted. The last
-assistant turn is trained after the generation prompt exactly as the server renders it (Gemma 4 with reasoning off
-adds an empty thought channel only there). `LLAMA_FINETUNE_SHOW_MASK=1` prints the start of the data with the trained
-spans in `[[ ]]`. Any file whose name does not end in `.jsonl` is plain text and trains on every token.
+cannot render is skipped with its line number, a chat without an assistant turn is skipped and counted. Each
+assistant turn is trained as the server would have generated it, after the prompt up to that turn: in place in the
+whole conversation when that renders the turn and everything before it the same way, otherwise on its own after its
+prompt. That happens in agent traces, where templates keep the reasoning of a turn only after the last user message;
+the loader says how many answers it trained this way. The last assistant turn is trained after the generation prompt
+exactly as the server renders it (Gemma 4 with reasoning off adds an empty thought channel only there). With
+`--reasoning off` the `reasoning_content` of the examples is left out, as the model writes none then.
+`LLAMA_FINETUNE_SHOW_MASK=1` prints the start of the data with the trained spans in `[[ ]]` (a number instead of 1 sets
+how many tokens). Any file whose name does not end in `.jsonl` is plain text and trains on every token.
 
 **Train with the `--reasoning` setting you serve with.** The template renders the prompt differently
 with thinking on or off (Gemma 4 adds `<|think|>` to the system turn, Qwen changes the generation
@@ -57,20 +70,23 @@ prompt), and an adapter trained on one form only partly transfers to the other.
 | `--resume` | Continue a stopped run from the adapter, `<adapter>.opt` (step count, AdamW moments) and `<adapter>.state` (position, learning-rate step, early-stop state). The result is bit-identical to an uninterrupted run. Refuses an adapter with other targets, rank or alpha and an optimizer state that does not match; without `<adapter>.state` it warns and starts from scratch. LoRA only. |
 | `--stop-after N` | Stop after N context windows and save everything for `--resume`. With LoRA, SIGINT/SIGTERM do the same after the current window (a second signal exits at once). |
 | `--grad-checkpoint` | Gradient checkpointing: only the layer outputs are kept, each layer is recomputed in the backward pass (about one more forward pass; it uses the `l_out-<layer>` tensors of the model graph, so a graph without them trains without checkpointing). `GGML_OPT_CHECKPOINT=1` does the same. Same gradients; Qwen3-4B, `-c 512 -ub 512`, without flash attention, RTX 2060 (2026-10-09): 8.2 → 4.4 GB. |
-| `--train-stride N` | Tokens between window starts. Default: the context size for chat JSONL (whole examples are packed into windows, an example that does not fit starts the next window), half of it for plain text. A stride below the context size turns the packing off. Resume with the same value. |
+| `--train-stride N` | Tokens between window starts. Default: the context size for chat JSONL (whole examples are packed into windows, an example that does not fit starts the next window; see [long examples](#examples-longer-than-the-window)), half of it for plain text. A stride below the context size turns the packing off. Resume with the same value. |
 | `--checkpoint-every N` | Also save adapter and state every N training ubatches (at the end of a window). |
 | `--train-skip-regex REGEX` | Without a LoRA target: train the model tensors not matching the regex directly (see below); ignored with `--lora-train-target`. |
-| `GGML_BACKWARD_SKIP_INPLACE=1` | Only for recurrent models whose state ops have no backward (Mamba, RWKV): other inplace ops, and ops without a backward pass, end the gradient instead of asserting (up to 16 warnings). KV cache writes never need it. |
+| `GGML_BACKWARD_SKIP_INPLACE=1` | Only for recurrent models whose state ops have no backward (RWKV): other inplace ops, and ops without a backward pass, end the gradient instead of asserting (up to 16 warnings). KV cache writes never need it. |
 | `GGML_OPT_PRINT_GRAD_NORM=1\|2` | Log the global gradient norm of every optimizer step (2: also per parameter). |
 | `GGML_OPT_LINE_PROGRESS=1` | One progress line per step, for logs. |
 
 Checkpoint files are written to a temporary file and renamed, the position last; an interrupted save
 keeps the previous consistent checkpoint.
 
-Training turns memory mapping off, uses an F32 KV cache and disables CPU weight repacking. Flash attention
-is on by default on CPU and CUDA (it saves the attention probabilities of every layer at the same speed, see
-below) and off when another GPU backend is present; `-fa on`/`-fa off` overrides. The CUDA flash attention backward
-takes head sizes up to 256 with F16/F32 K/V; other layers run it on the CPU. With `-ngl 0` op offload is turned off,
+Full training turns memory mapping off, since it updates the weights in place; LoRA training keeps it, so the base
+weights stay in the page cache instead of private memory (a server on the same model file shares those pages).
+Training uses an F32 KV cache and disables CPU weight repacking. Flash attention
+is on by default on CPU, CUDA and Vulkan (it saves the attention probabilities of every layer at the same speed, see
+below) and off when another GPU backend is present; `-fa on`/`-fa off` overrides. The CUDA and Vulkan flash attention
+backward take head sizes up to 576 with F16/F32 K/V (Gemma 4 global layers: 512, MLA: 576/512); larger heads run it on
+the CPU. With `-ngl 0` op offload is turned off,
 so the training graph stays on the CPU.
 
 ## What gets a gradient
@@ -90,9 +106,16 @@ adds or fixes:
 - **Gated DeltaNet** (Qwen3.5/3.6/3.8 hybrids and similar): new op `GATED_DELTA_NET_BACK` on CPU and CUDA;
   the recurrent states are recomputed per segment of ~sqrt(n_tokens) tokens from checkpoints. Also `SSM_CONV` and the
   `CONCAT` of the conv state. Raw gate folding is turned off for training.
-- **Activations and other ops:** `TANH` (logit soft-capping), `GEGLU`, `REGLU`, `GEGLU_QUICK`, `SWIGLU_OAI`
-  (gpt-oss), `ADD_ID` (expert biases), `RMS_NORM` on strided views, and the cross-entropy loss with masked
-  rows (positions with an all-zero label get no gradient; the loss is the mean over trained tokens).
+- **Mamba layers** (Mamba, Mamba-2 and the hybrids built on them: Jamba, Granite hybrid, Nemotron-H, Falcon-H1,
+  PLaMo-2): new op `SSM_SCAN_BACK` on CPU, CUDA and Vulkan with the gradients of x, dt, B, C, A and the initial state
+  (the GPU kernels recompute the states from checkpoints every ~sqrt(n_tokens) tokens); `SSM_CONV` as above. The scan state at the start of a ubatch comes from the cache and is a
+  constant: as with the KV cache, the gradient is truncated at the ubatch boundary. Training graphs read that state
+  from a copy, since the forward pass writes the new state into the same cache rows before the backward pass runs.
+- **Activations and other ops:** `TANH` (logit soft-capping), `GELU`, `GELU_QUICK`, `GELU_ERF` (through the
+  new unary op `ERF`), all GLUs (`SWIGLU`, `GEGLU`, `GEGLU_ERF`, `GEGLU_QUICK`, `REGLU`, `SWIGLU_OAI` of gpt-oss,
+  `SWIGLU_CLAMP`) in the split and in the fused (single-tensor, also swapped) form, `ADD_ID` (expert biases),
+  `RMS_NORM` on strided views, and the cross-entropy loss with masked rows (positions with an all-zero label get
+  no gradient; the loss is the mean over trained tokens).
 - **Optimizer:** gradient accumulators are cleared after every step, moments and accumulators live next
   to their parameter (two GPUs), the state is kept per parameter (graphs may differ between ubatches),
   global-norm clipping, save/restore of the AdamW state.
@@ -101,9 +124,8 @@ adds or fixes:
 - **Flash attention** (`-fa on`): `GGML_OP_FLASH_ATTN_BACK` on CPU and CUDA recomputes the softmax from q
   and k instead of storing the attention probabilities (masks, GQA, softcap, ALiBi, sinks).
 
-Not covered: `SSM_SCAN` (Mamba-1/2), the plain `GELU`, `GELU_QUICK` and `GELU_ERF` activations, `GEGLU_ERF` and
-fused (single-tensor) gate+up GLUs have no backward, so models with these feed-forward layers abort in the backward
-pass; the rows added by `ADD_ID` (the expert biases themselves) are not trainable.
+Not covered: the RWKV and gated linear attention ops have no backward; the rows added by `ADD_ID` (the expert biases
+themselves) are not trainable.
 
 ## Results
 
@@ -115,11 +137,16 @@ comparable. Data generator, prompts, conventions,
 the exact training input, evaluation script and the PyTorch reference are in
 [examples/training/termine](../examples/training/termine/README.md).
 
-All 12 evaluated models reach 100 % exact match on the held-out examples, some only after tuning the learning rate or the
+All 13 evaluated models reach 100 % exact match on the held-out examples, some only after tuning the learning rate or the
 number of epochs (the table lists every run, including the ones that stopped below 100 %): Qwen3-4B, Qwen3.5-0.8B, Qwen3.8-27B, Qwen3.8-Flash-Next, Qwen3.6-35B-A3B,
-Ternary-Bonsai-2-27B, K2-Horizon-MoVA-36B-A4B, Kolibri-1, Gemma-4-12B, Gemma-4-26B-A4B, gpt-oss-20b, Ministral-3-3B.
+Ternary-Bonsai-2-27B, K2-Horizon-MoVA-36B-A4B, Kolibri-1, Gemma-4-12B, Gemma-4-26B-A4B, gpt-oss-20b, Ministral-3-3B,
+Granite-4.0-H-350M (Mamba-2 hybrid, also with Vulkan).
+Qwen4-35B-A3B, trained on two 12 GB GPUs with windows of 128 tokens, reaches 100 % (94 % before the Gated DeltaNet
+gradient fix of 2026-12-09).
 This is one task (structured extraction); it shows that training works on these architectures, not how well it
-generalizes to other tasks.
+generalizes to other tasks. All runs used CUDA; rows marked RTX 5090 or RTX PRO 6000 ran on rented cloud GPUs. Training
+on the CPU alone and with Vulkan was checked with Qwen3.5-0.8B: both reach 100 % as well; Vulkan is about 1.23 times
+slower than CUDA on the same GPU ([known issues](#known-issues)).
 
 | Model | Setup | Time | Exact match before → after | Validation loss / accuracy |
 |---|---|---|---|---|
@@ -136,13 +163,21 @@ generalizes to other tasks.
 | same, 2 epochs | | 86 min | 0 % → 99 % (the miss: "7 Uhr" read as 19:00) | 0.0006 / 99.98 % |
 | same, 3 epochs (1× RTX 5090) | | 30 min | 0 % → **100 %** | 0.0003 |
 | experts + attention q/k/v/o, rank 2, 2 epochs (1× RTX 5090) | | 20 min | 0 % → **100 %** | 0.00006 |
+| same, again with the gradient fixes of 2026-12-09 (2× RTX 2060 12 GB, 2026-12-10) | | 87 min | 0 % → **100 %** | 0.00001 |
 | Qwen3.5-0.8B Q8_0 (Gated DeltaNet) | attention + GDN projections, rank 16, 1 epoch | 10 min | not recorded | 0.042 / 99.1 % |
 | Qwen3.5-0.8B Q8_0 (Gated DeltaNet), attention + GDN projections, rank 16, AdamW 1e-4, 2 epochs, packed (1× RTX 5090) | | 51 s | 0 % → **100 %** | 0.00006 |
+| same, CPU only (`-ngl 0`, 84 threads of a Xeon E5-2699 v4) | | 84 min | 0 % → **100 %** | 0.00028 |
+| same, Vulkan (1× RTX 2060 12 GB, 2026-12-09, with the training fixes of that day) | | 15 min | 0 % → **100 %** | 0.00006 |
 | Ternary-Bonsai-2-27B PTQ1_0 (ternary, Gated DeltaNet), same setup, `--grad-checkpoint` (1× RTX 5090) | | 10 min | 0 % → **100 %** | 0.00002 |
 | Qwen3.8-27B UD-Q4_K_M (dense, Gated DeltaNet), same setup, `--grad-checkpoint` (1× RTX 5090) | | 6 min | 0 % → **100 %** | 0.00001 |
+| same, again with the gradient fixes of 2026-12-09 (2× RTX 2060 12 GB, 2026-12-10) | | 46 min | 0 % → **100 %** | 0.00001 |
 | Qwen3.8-Flash-Next UD-IQ1_S (qwen4exp: MoE, Gated DeltaNet, hyper-connections, sparse attention indexer, 72.5 GB), same setup, `--grad-checkpoint` (1× RTX PRO 6000 96 GB) | | 15 min | 0 % → **100 %** | < 0.00001 |
+| Qwen4-35B-A3B UD-IQ4_XS (qwen4exp, 18 GB), same setup, `-c 128 -ub 128 --grad-checkpoint`, adapter of epoch 1 (2× RTX 2060 12 GB; `-c 256` does not fit) | | 69 min | 0 % → 94 % (all misses: "Ort: Baden (im Gemeindeamt)" kept in parentheses) | 0.0012 |
+| same, again on 2026-12-09 with the Gated DeltaNet gradient fix of that day (epoch 1 and epoch 2 both 100 %; before: 94 % and 82 %) | | 70 min | 0 % → **100 %** | 0.00001 |
 | Gemma-4-26B-A4B UD-IQ2_XXS (MoE), attention q/k/v/o, rank 16, AdamW 5e-5, 2 epochs, packed (1× RTX 5090) | | 6 min | 0 % → 99 % ("12.10 Uhr" → 12:00) | 0.0001 |
 | same, AdamW 1e-4 (1× RTX 5090) | | 10 min | 0 % → **100 %** | 0.00006 |
+| Granite-4.0-H-350M Q8_0 (Mamba-2 hybrid) | attention q/k/v/o + `ssm_in`/`ssm_out`, rank 16, AdamW 2e-4, 2 epochs, packed (1× RTX 2060, 2026-12-11) | 100 s | 0 % → **100 %** | 0.00005 / 100 % |
+| same, Vulkan (1× RTX 2060) | | 182 s | 0 % → **100 %** | 0.00005 / 100 % |
 | Ministral-3-3B Q4_K_M | attention q/k/v/o, rank 16, AdamW 1e-4, 1 epoch | 10 min | 0 % → **100 %** | 0.078 |
 | same, packed windows, 1 epoch / 2 epochs (1× RTX 5090) | | 18 s / 31 s | 0 % → 99 % / **100 %** | 0.0002 / 0.00005 |
 | gpt-oss-20b MXFP4 | attention q/k/v/o, rank 16, AdamW 1e-4, 1 epoch | 26 min | 0 % → **100 %** | 0.062 |
@@ -211,14 +246,108 @@ of the first Kolibri run lost everything, the second run kept a resumable checkp
 the adapter with the same placement (`-ot` for the host experts, small `-ub`): `--lora` adds compute buffers
 that an automatic placement made without the adapter does not reserve.
 
+## More tasks
+
+The appointment task above shows that training works on many architectures, but it is a single kind of task. Five more
+tasks check other skills, each with a fixed metric and nothing a base model can know already (invented facts, own labels
+and formats); generator, evaluation and a script that trains and scores one task are in
+[examples/training/tasks](../examples/training/tasks/gen_tasks.py):
+
+| Task | Skill | Test |
+|---|---|---|
+| `klassen` | classification: a citizen's request to one of 12 departments | keyword pairs never seen together in training, in phrasings never trained |
+| `werkzeug` | tool calls: one of 4 functions with normalized arguments (dates, times, fixed values), the tools in the request | the first tool call has the expected name and arguments |
+| `mehrturn` | name, town, customer number and request over three user turns in varying order, then a summary as JSON | the summary equals the expected object |
+| `denken` | an invoice total with 20 % VAT, the steps as reasoning (`--reasoning on`) | the answer line equals the expected total |
+| `wissen` | 30 invented products with 4 facts each, trained with 4 question phrasings per fact | the 2 phrasings never trained; the answer contains the value |
+
+Each run also measures how far the adapter moves the model on general text: the KL divergence to the base model on
+wikitext-2 (lower keeps more of the base model).
+
+Results of 2026-12-09, exact or contained answer on the held-out test set before → after training, and the KL
+divergence of the adapter to the base model on wikitext-2 (KLD). LoRA rank 16, AdamW 1e-4, 2 epochs, windows of 512 tokens
+(1024 for `werkzeug`), attention and Gated DeltaNet projections; Granite also the experts. `wissen` used windows of 128
+tokens, 6 epochs and AdamW 2e-4. CUDA on an RTX 3060 (small models) and an A40 48 GB (large models), Vulkan on an RTX 2060.
+
+| Model | Backend | `klassen` | `werkzeug` | `mehrturn` | `denken` | `wissen` |
+|---|---|---|---|---|---|---|
+| Qwen3.5-0.8B Q8_0 | CUDA | 0 → 99 % (0.09) | 39 → 99 % (0.01) | 0 → 100 % (0.07) | 0 → 86 % (0.07) | 2 → 9 % (2 epochs) |
+| Qwen3.5-0.8B Q8_0 | Vulkan | 0 → 100 % (0.09) | 39 → 100 % (0.01) | 0 → 100 % (0.07) | 0 → 89 % (0.06) | 5 → 92 % (0.63) |
+| Granite-3.1-1B-A400M Q8_0 (MoE) | CUDA | 0 → 100 % (0.09) | ¹ | 0 → 100 % (0.07) | ² | 1 → 14 % (2 epochs) |
+| Granite-3.1-1B-A400M Q8_0 (MoE) | Vulkan | 0 → 100 % (0.06) | ¹ | 0 → 100 % (0.06) | ² | |
+| Qwen3-4B-Instruct-2507 Q4_K_M | CUDA | 13 → 100 % (0.006) | 81 → 100 % (0.003) | | | |
+| Qwen3-4B-Instruct-2507 Q4_K_M | Vulkan | 14 → 100 % (0.006) | 81 → 100 % (0.003) ⁵ | 2 → 100 % (0.004) | 0 → 90 % (0.016) | 2 → 93 % (0.12) |
+| Qwen4-35B-A3B UD-IQ4_XS | CUDA | 26 → 100 % (0.09) | 86 → 100 % (0.04) ⁴ | 13 → 100 % (0.08) | 37 → 100 % (0.10) | 0 → 99 % (1.04) |
+| Qwen4-35B-A3B UD-IQ4_XS | CPU | 28 → 100 % (0.08) ⁶ | | | | |
+| Qwen3.6-35B-A3B UD-Q4_K_M | CUDA | 26 → 100 % (0.03) | 97 → 100 % (0.01) | 9 → 100 % (0.03) | 27 → 100 % (0.04) | 6 → 97 % (0.43) |
+| Gemma-4-26B-A4B-it UD-Q4_K_M | CUDA | 42 → 100 % ³ | 98 → 100 % ³ | 1 → 100 % ³ | 99 → 99 % ³ | 1 → 48 % ³ |
+¹ The Granite 3.1 template does not render the tool calls of an assistant turn; `llama-finetune` skips such examples
+with a warning (it trained an empty answer before 2026-12-09). ² The template drops the reasoning block; only the answer
+line would be trained. ³ No KL divergence: the instruction-tuned Gemma 4 models predict raw wikitext very poorly already
+(perplexity about 440 for the 12B and 19,000 for the 26B model, the same with upstream llama.cpp), so the measure says
+nothing about them. On `wissen` the validation loss stayed at 0.16 (Qwen 0.04): with LoRA on attention only, Gemma 4
+learns new facts slowly; add the feed-forward or expert weights and more epochs for facts.
+⁴ Windows of 1024 tokens with a physical batch of 256 (`-ub 256`): the training graph of 1024 at once did not fit
+in the 46 GB of the card.
+⁵ One epoch (stopped after the first; the validation loss was 0.00001).
+⁶ CPU only, one epoch, 84 threads of a Xeon E5-2699 v4: 1.5 h of training, the same accuracy and KL divergence as
+with CUDA.
+
+What the runs show:
+
+- Behaviour and format (a label, a tool call, a JSON summary after several turns, a reasoning layout) are learned in two
+  epochs on every model, and the adapter moves the model little on general text (KLD 0.003-0.1).
+- `denken` is limited by the model, not by training: the steps are trained on the 0.8B model as well, it then gets the
+  arithmetic of 11-14 % of the invoices wrong, Qwen3-4B of 10 % (a wrong product or sum in the steps, once the VAT
+  rounding off by a cent); the 35B models reach 100 %.
+- New facts take far more steps, and they cost: with the recipe that reaches 99 % on Qwen4-35B-A3B the perplexity of
+  wikitext-2 doubles (8.0 → 16.9). On Qwen3.5-0.8B the trade-off is direct (wikitext-2 perplexity of the base model 19.1):
+
+  | Recipe | Facts | Perplexity | Same top token |
+  |---|---|---|---|
+  | 6 epochs, AdamW 2e-4 | 92 % | 31.8 | 71 % |
+  | same, with the same amount of general text (wikitext-2 train, 209 pieces of 400 characters) | 78 % | 81.5 | 49 % |
+  | 3 epochs, AdamW 1e-4 | 27 % | 25.7 | 80 % |
+
+  A small fixed share of general text made it worse here: the model learns those pieces by heart. Mixing in general
+  data needs much more of it and more variety than the facts themselves. Train facts on a copy of the model whose
+  general quality may drop, and measure the KL divergence before using the adapter for everything else.
+
+
+## Examples longer than the window
+
+Packed examples share their window: an example attends to the examples before it in the same window. An example longer
+than the window starts a window of its own, and every further window of it begins with the example's prompt (its
+untrained tokens before the first trained one, at most half a window) and the quarter window of tokens just before its
+new part, both untrained. Every trained token is trained once and sees the prompt it answers. The loader warns with the
+number and length of such examples and the context that would hold them whole; a whole example in one window
+(`-c` at least its length, with a smaller `-ub` if the memory is short) is still better.
+
+Measured on a list task with mixed lengths (Qwen3.5-0.8B Q8_0, attention LoRA rank 16, 600 short and 200 long
+examples, 3 orders of the training data, 80 short and 120 long test lists, 4× RTX 4090 rented cloud GPUs, 2026-12-08),
+share of correct list entries on the long lists (mean, range):
+
+| Layout | Correct entries |
+|---|---|
+| window 512, long examples split without their prompt (before) | 93.3 % (84.8–98.7) |
+| window 512, long examples only moved to the start of a window | 91.8 % (77.1–99.6) |
+| window 512, prompt repeated in every further window (now) | 99.3 % (98.8–99.96) |
+| window 2048, every example whole, packed | 99.6 % (99.2–99.96) |
+| window 2048, every example whole, one per window | 99.7 % (99.7–99.9) |
+
+Packing did not change the result measurably; whole lists exactly right vary a lot between orders of the data (65–97 %
+for the same layout), so the entries are the steadier measure.
+
 ## How it was checked
 
 - `test-backend-ops grad` (numerical gradients) for every new or changed backward, `test-backend-ops`
   CPU vs. CUDA for the new kernels, `test-opt` (AdamW and SGD).
 - Gated DeltaNet backward against a float64 reference: relative error 1–2e-7, across segment
   boundaries, shared q/k heads, per-row gates and the final-state gradient.
-- Whole models: the gradient of a LoRA step on the CPU matches CUDA exactly (after the `rms_norm_back`
-  fix); an SGD step along the gradient lowers the loss by 0.85–0.92 of the first-order prediction on
+- Whole models: the gradient of a LoRA step on the CPU matches CUDA exactly on small F32/Q8 models (after the
+  `rms_norm_back` fix). On a large 4-bit MoE model (Qwen4-35B-A3B UD-IQ4_XS, 2026-12-08) the first-step gradient norm
+  differs by up to 40 % between any two backends, including two different GPUs with the same code: tiny rounding
+  differences flip the expert choice of close calls. The losses of 20 steps agree within 1–2 %. An SGD step along the gradient lowers the loss by 0.85–0.92 of the first-order prediction on
   F32/Q8 models. On Q4/IQ2 models the quantized activations make the loss of a window jitter by
   ±0.02–0.1 under tiny weight changes, so such steps only confirm the direction there.
 - Flash attention backward: `test-flash-attn-back` against float64 central differences of a float64
@@ -231,6 +360,23 @@ that an automatic placement made without the adapter does not reserve.
   Gemma-4-12B and Ministral-3-3B give bit-identical loss and gradient norms over 60 steps compared with the previous
   build; Qwen3.5-0.8B and Qwen3.6-35B-A3B (Gated DeltaNet) differ by 0.2–0.3 % in the final loss. All train normally.
 
+## Known issues
+
+- **Packed windows are not isolated:** the examples packed into one window attend to the examples before them, and the
+  recurrent state of Gated DeltaNet layers carries over from one example to the next. On the list task this did not
+  change the result measurably ([long examples](#examples-longer-than-the-window)).
+- **Vulkan:** about 1.23 times slower than CUDA on an RTX 2060 (Qwen3.5-0.8B, LoRA, 512 tokens per step: 0.51 s against
+  0.41 s; 5 times before 2026-12-11, when the Gated DeltaNet backward used one workgroup per head, the input
+  gradients of the matrix products, against the quantized weights, ran in a kernel with one value per thread and the
+  flash attention backward took one query row per subgroup). Both
+  multiply those gradients on the tensor cores in scaled f16 now. Until 2026-12-09 the matrix products
+  of f32 tensors (LoRA matrices, gradients) used half-precision activations; on a MoE model this tipped close expert
+  choices of the router. Granite-3.1-1B-A400M (MoE) trains to the end with Vulkan since then, with the results of
+  CUDA ([more tasks](#more-tasks)); the Gated DeltaNet
+  backward of heads smaller than the GPU's subgroup (below 32 on NVIDIA) runs on the CPU as well. Before 2026-12-09
+  Vulkan training also gave the positions without a label (the prompt) a gradient, which made its updates many times
+  too large ([changelog](../CHANGELOG.md)).
+
 ## Training without LoRA
 
 Without `--lora-train-target`, the model tensors themselves are trained, except those matching
@@ -241,9 +387,14 @@ not been checked with). Quantized tensors cannot be trained this way.
 
 ## Experimental
 
-`--qat-target-quant TYPE` wraps the LoRA delta in a fake-quantization op (straight-through estimator) so
-that the adapter sees the quantization error of the target type. The op has a CPU kernel only and has
-not been validated in training.
+`--qat-target-quant TYPE` wraps the LoRA delta (the scaled B·A·x added to the output of the frozen weight) in a
+fake-quantization op: each row is quantized to TYPE and dequantized again, and the backward pass hands the gradient
+through unchanged (straight-through estimator), so that the adapter sees the quantization error of the target type.
+TYPE needs a CPU quantizer (not the IQ1, IQ2 and IQ3 types), and the output size of every trained tensor must be a
+whole number of TYPE blocks (32 values for `q4_0` to `q8_0` and `iq4_nl`, 256 for the K-quants). CUDA runs the op for
+`q4_0`, `q4_1`, `q5_0`, `q5_1`, `q8_0` and `iq4_nl`, Vulkan for these and `q1_0`, `q2_0`; the K-quants, `iq4_xs` and
+the TurboQuant types have no quantizer on these GPUs and run the op on the CPU, with a copy to and from the GPU for
+every LoRA pair. QAT has not been validated in training.
 
 ## History
 

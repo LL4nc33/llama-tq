@@ -4,6 +4,16 @@
 
 llm_build_mamba_base::llm_build_mamba_base(const llm_graph_params & params) : llm_graph_context(params) {}
 
+ggml_tensor * llm_build_mamba_base::build_ssm_scan_states(ggml_context * ctx, ggml_tensor * states, int64_t d_state,
+                                                          int64_t head_dim, int64_t n_head) const {
+    ggml_tensor * ssm = ggml_reshape_4d(ctx, states, d_state, head_dim, n_head, states->ne[1]);
+    // the scan reads its initial states from the cache rows its final states are copied back to; the backward pass of
+    // a training graph runs after that copy and reads the initial states again, so it gets a copy taken before.
+    // In training the initial states are constants: the gradient ends at the ubatch boundary (with -ub = -c every
+    // window starts from cleared states)
+    return cparams.training ? ggml_dup(ctx, ssm) : ssm;
+}
+
 ggml_tensor * llm_build_mamba_base::build_mamba_layer(llm_graph_input_rs * inp,
                                                          ggml_tensor *        cur,
                                                          const llama_model &  model,
@@ -113,7 +123,7 @@ ggml_tensor * llm_build_mamba_base::build_mamba_layer(llm_graph_input_rs * inp,
         // (this is necessary in order to properly use the states before they are overwritten,
         //  while avoiding to make unnecessary copies of the states)
         auto get_ssm_rows = [&](ggml_context * ctx, ggml_tensor * states, ggml_tensor * ids) {
-            ggml_tensor * ssm = ggml_reshape_4d(ctx, states, d_state, head_dim, n_head, mctx_cur->get_size());
+            ggml_tensor * ssm = build_ssm_scan_states(ctx, states, d_state, head_dim, n_head);
 
             // Custom operator to optimize the parallel associative scan
             // as described in the Annex D of the Mamba paper.
@@ -245,7 +255,7 @@ ggml_tensor * llm_build_mamba_base::build_mamba2_layer(llm_graph_input_rs * inp,
         // (this is necessary in order to properly use the states before they are overwritten,
         //  while avoiding to make unnecessary copies of the states)
         auto get_ssm_rows = [&](ggml_context * ctx, ggml_tensor * states, ggml_tensor * ids) {
-            ggml_tensor * ssm = ggml_reshape_4d(ctx, states, d_state, head_dim, n_head, mctx_cur->get_size());
+            ggml_tensor * ssm = build_ssm_scan_states(ctx, states, d_state, head_dim, n_head);
 
             // TODO: use semistructured matrices to implement state-space duality
             // => {d_inner, n_seq_tokens, n_seqs} and {d_state, d_inner, n_seqs}

@@ -19,7 +19,11 @@ env:
 
 jobs:
 
+  ui-build:
+    uses: ./.github/workflows/ui-build.yml
+
   ubuntu-cpu:
+    needs: [ui-build]
     strategy:
       fail-fast: false
       matrix:
@@ -41,6 +45,12 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - name: Download UI build
+        uses: actions/download-artifact@v6
+        with:
+          name: llama-ui.zip
+          path: ui/apps/chat/dist
 
       - name: ccache
         if: ${{ matrix.build != 's390x' }}
@@ -97,6 +107,7 @@ jobs:
 
 
   ubuntu-vulkan:
+    needs: [ui-build]
     strategy:
       fail-fast: false
       matrix:
@@ -114,6 +125,12 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - name: Download UI build
+        uses: actions/download-artifact@v6
+        with:
+          name: llama-ui.zip
+          path: ui/apps/chat/dist
 
       - name: ccache
         uses: ggml-org/ccache-action@v1.2.21
@@ -171,6 +188,7 @@ jobs:
 
 
   ubuntu-cuda:
+    needs: [ui-build]
     runs-on: ubuntu-24.04
     # Build inside the official NVIDIA CUDA devel image so nvcc + cuBLAS are
     # present without the apt-repo lottery. Jimver/cuda-toolkit on ubuntu-24.04
@@ -207,6 +225,12 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - name: Download UI build
+        uses: actions/download-artifact@v6
+        with:
+          name: llama-ui.zip
+          path: ui/apps/chat/dist
 
       - name: ccache
         uses: ggml-org/ccache-action@v1.2.21

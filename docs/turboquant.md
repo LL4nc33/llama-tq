@@ -15,7 +15,32 @@ the quantized cache (`--tq-deferred-k`/`--tq-deferred-v` keep the f16 staging th
 run as the fast Walsh-Hadamard transform on CUDA.
 
 CPU: all TurboQuant types can be written (`SET_ROWS` through `from_float`, the trellis encoders since 2026-10-12) and read
-in CPU flash attention; there are no tuned CPU kernels, and the V rotation runs as a dense matmul.
+in CPU flash attention (`ggml-cpu/fattn-tq.c`): Q is rotated once per query and dotted with the K blocks in their rotated
+domain (no inverse transform per K block). The 4 exact values of a `ktq*_3s` block are separate terms q_p·(val − y_p):
+y_p, the trellis value at p in the original domain, is one row of a 16-row Walsh-Hadamard transform of the block
+(128 = 16 × 8 values) and a dot product of 8. V rows are decoded without a dependency between the trellis samples, from
+the trellis table premultiplied by 1/√128 (the values stay those of `to_float`). When one token is decoded, the query
+heads of a KV head share each decoded K and V row and accumulate in buffers of their thread (since 2026-12-10; before,
+neighbouring threads wrote into the same cache lines for every KV position). The V rotation runs as a dense matmul. The
+reference path of `test-backend-ops` reads K and V through `vec_dot` and `to_float`, so the CPU decoders are compared
+with them. Writing a trellis type (`SET_ROWS`) runs one Viterbi search per block (~0.6 ms at 12 state bits, ~9 ms at
+16); the threads split the blocks of a row, as a decoded token writes a single row per layer.
+
+Flash attention for one token at 4k context on the CPU (`test-backend-ops perf`, 2 KV heads, GQA 4, 6 threads,
+Ryzen 7 4800H, 2026-12-10, before → after):
+
+| K / V | head 128, µs | head 256, µs |
+|---|---|---|
+| `q8_0` / `q8_0` (unchanged) | 557 | 972 |
+| `ktq{1,2,3,4}_1` / `vtq{1,2,3,4}_1` | 943-1041 → 546-562 | 1278-1337 → 900-953 |
+| `ktq{2,3,4}_3s` / `vtq{2,3,4}_2s` | 1843-1875 → 934-961 | 2967-3130 → 1695-1756 |
+| `ktq3_3s` / `q8_0` | 1636 → 855 | 2739 → 1498 |
+| `q8_0` / `vtq3_2s` | 1055 → 585 | 1522 → 986 |
+| `q8_0` / `vtq{2,3,4}_2`, `vtq{2,3,4}_3`, `vtq3_v8` | 1182-1266 → 723-796 | 1764-1890 → 1321-1405 |
+
+End to end (`llama-bench -d 4096 -n 64`, Qwen3.5-0.8B, 3 threads): `q8_0` 20.6 t/s, `ktq2_1`/`vtq2_1` 19.2 → 21.1,
+`ktq{2,3,4}_3s`/`vtq{2,3,4}_2s` 10.6-11.0 → 14.4-14.8. The rest of the gap to `q8_0` is mostly the encoder: a token
+writes 4 K and 4 V blocks per attention layer here.
 
 ## Recommendation
 
@@ -603,6 +628,7 @@ All scaled by `1/√32`. CPU constants: `PQ_CODEBOOK_*BIT`. CUDA constants: `PQ_
 | `common/arg.cpp`                           | CLI: `--cache-type-k`, `--cache-type-v` parser; accepts `ktq{1,2,3,4}_1`, `ktq{2,3,4}_3s`, `vtq{1,2,3,4}_1`, `vtq{2,3,4}_2`, `vtq{2,3,4}_2s`, `vtq{2,3,4}_3`, `vtq3_v8`; short names `ktq1`-`ktq4`, `vtq1`-`vtq4`; the `--tq-*` options. |
 | `common/tq-profile.cpp`                    | Per-layer V profile and strategy for `--tq-mixed-v`. |
 | `ggml/src/ggml-cpu/ggml-cpu.c`, `ops.cpp`  | CPU type traits and flash-attention reads of all TurboQuant types. |
+| `ggml/src/ggml-cpu/fattn-tq.{c,h}`         | CPU flash-attention decoders: K rows in the rotated domain (exact values of `ktq*_3s` as separate terms), V rows with the values of `to_float`; AVX2 with a scalar fallback. |
 | `docs/benchmarks/history/LIVE_NUMBERS.md` | Historical TG/PPL/HellaSwag snapshot. |
 
 ## Tried and discarded

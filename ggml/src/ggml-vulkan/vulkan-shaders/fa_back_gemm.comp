@@ -1,0 +1,106 @@
+#version 450
+
+// The matrix products of the flash attention backward (flash_attn_back_gemm in ggml-vulkan.cpp):
+//   C(m, n) = sum over k of A(m, k) * B(k, n), or C(m, n) += ... with beta = 1
+// with A(m, k) at a_off + m*a_sm + k*a_sk, B(k, n) at b_off + k*b_sk + n*b_sn and C(m, n) at c_off + m*c_sm + n*c_sn,
+// each shifted per batch: workgroup z is the batch b, b1 = b / nb2 and b2 = b % nb2 (KV head and position in its group
+// of query heads) add b1*x_b1 + b2*x_b2. A workgroup of 8 x 8 threads computes a 64 x 64 tile of C, each thread 8 x 8
+// values, from tiles of 16 along k in shared memory, read along whichever dimension is adjacent in memory. A_TYPE is
+// float or float16_t (a K or V cache), the sums are f32.
+
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_control_flow_attributes : require
+
+layout (push_constant) uniform parameter {
+    uint M; uint N; uint K; uint nb2; uint beta;
+    uint a_off; uint a_sm; uint a_sk; uint a_b1; uint a_b2;
+    uint b_off; uint b_sk; uint b_sn; uint b_b1; uint b_b2;
+    uint c_off; uint c_sm; uint c_sn; uint c_b1; uint c_b2;
+} p;
+
+layout (binding = 0) readonly buffer A {A_TYPE data_a[];};
+layout (binding = 1) readonly buffer B {float data_b[];};
+layout (binding = 2)          buffer C {float data_c[];};
+
+#define TS 8   // threads per side
+#define TM 64  // tile of C along m and n
+#define TK 16  // tile along k
+#define R  8   // values per thread along m and n
+
+layout(local_size_x = TS, local_size_y = TS, local_size_z = 1) in;
+
+shared float sa[TK][TM + 1];
+shared float sb[TK][TM + 1];
+
+void main() {
+    const uint tx  = gl_LocalInvocationID.x;
+    const uint ty  = gl_LocalInvocationID.y;
+    const uint tid = ty * TS + tx;
+    const uint m0  = gl_WorkGroupID.x * TM;
+    const uint n0  = gl_WorkGroupID.y * TM;
+    const uint b1  = gl_WorkGroupID.z / p.nb2;
+    const uint b2  = gl_WorkGroupID.z % p.nb2;
+
+    const uint a_base = p.a_off + b1*p.a_b1 + b2*p.a_b2;
+    const uint b_base = p.b_off + b1*p.b_b1 + b2*p.b_b2;
+    const uint c_base = p.c_off + b1*p.c_b1 + b2*p.c_b2;
+
+    float acc[R][R];
+    [[unroll]] for (uint i = 0; i < R; ++i) {
+        [[unroll]] for (uint j = 0; j < R; ++j) {
+            acc[i][j] = 0.0f;
+        }
+    }
+
+    const uint NL = TK * TM / (TS * TS); // elements of a tile per thread
+    for (uint k0 = 0; k0 < p.K; k0 += TK) {
+        // adjacent threads on adjacent elements
+        if (p.a_sm == 1) {
+            [[unroll]] for (uint l = 0; l < NL; ++l) {
+                const uint e = tid + l * TS * TS, mm = e % TM, kk = e / TM, k = k0 + kk;
+                sa[kk][mm] = (k < p.K && m0 + mm < p.M) ? float(data_a[a_base + k*p.a_sk + m0 + mm]) : 0.0f;
+            }
+        } else {
+            [[unroll]] for (uint l = 0; l < NL; ++l) {
+                const uint e = tid + l * TS * TS, kk = e % TK, mm = e / TK, k = k0 + kk;
+                sa[kk][mm] = (k < p.K && m0 + mm < p.M) ? float(data_a[a_base + k*p.a_sk + (m0 + mm)*p.a_sm]) : 0.0f;
+            }
+        }
+        if (p.b_sn == 1) {
+            [[unroll]] for (uint l = 0; l < NL; ++l) {
+                const uint e = tid + l * TS * TS, nn = e % TM, kk = e / TM, k = k0 + kk;
+                sb[kk][nn] = (k < p.K && n0 + nn < p.N) ? data_b[b_base + k*p.b_sk + n0 + nn] : 0.0f;
+            }
+        } else {
+            [[unroll]] for (uint l = 0; l < NL; ++l) {
+                const uint e = tid + l * TS * TS, kk = e % TK, nn = e / TK, k = k0 + kk;
+                sb[kk][nn] = (k < p.K && n0 + nn < p.N) ? data_b[b_base + k*p.b_sk + (n0 + nn)*p.b_sn] : 0.0f;
+            }
+        }
+        barrier();
+        [[unroll]] for (uint kk = 0; kk < TK; ++kk) {
+            float av[R], bv[R];
+            [[unroll]] for (uint i = 0; i < R; ++i) {
+                av[i] = sa[kk][tx + TS*i];
+                bv[i] = sb[kk][ty + TS*i];
+            }
+            [[unroll]] for (uint i = 0; i < R; ++i) {
+                [[unroll]] for (uint j = 0; j < R; ++j) {
+                    acc[i][j] = fma(av[i], bv[j], acc[i][j]);
+                }
+            }
+        }
+        barrier();
+    }
+
+    [[unroll]] for (uint j = 0; j < R; ++j) {
+        const uint n = n0 + ty + TS*j;
+        [[unroll]] for (uint i = 0; i < R; ++i) {
+            const uint m = m0 + tx + TS*i;
+            if (m < p.M && n < p.N) {
+                const uint ic = c_base + m*p.c_sm + n*p.c_sn;
+                data_c[ic] = p.beta != 0 ? data_c[ic] + acc[i][j] : acc[i][j];
+            }
+        }
+    }
+}

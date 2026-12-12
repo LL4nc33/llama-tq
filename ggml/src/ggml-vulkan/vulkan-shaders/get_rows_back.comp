@@ -1,0 +1,28 @@
+#version 450
+
+#include "types.glsl"
+#include "generic_binary_head.glsl"
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+// dst[col, row, batch] = sum of a[col, i, batch] over the i with b[i, batch] == row; the batched form (b [nr, nb],
+// a row selection per batch such as the expert weights of a MoE router) runs one batch per z
+void main() {
+    const uint col   = gl_GlobalInvocationID.x;
+    const uint batch = gl_GlobalInvocationID.z;
+
+    if (col >= p.ne20 || batch >= p.ne22) {
+        return;
+    }
+
+    for (uint row = gl_GlobalInvocationID.y; row < p.ne21; row += gl_WorkGroupSize.y * gl_NumWorkGroups.y) {
+        float sum = 0.0f;
+        for (uint i = 0; i < p.ne10; ++i) {
+            if (data_b[get_boffset() + i*p.nb10 + batch*p.nb11] == int(row)) {
+                sum += data_a[get_aoffset() + i*p.nb01 + batch*p.nb02 + col*p.nb00];
+            }
+        }
+
+        data_d[get_doffset() + row*p.nb21 + batch*p.nb22 + col*p.nb20] = sum;
+    }
+}

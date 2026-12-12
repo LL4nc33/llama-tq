@@ -68,6 +68,7 @@ json task_params::to_json(bool only_metrics) const {
             {"n_keep",                    n_keep},
             {"n_discard",                 n_discard},
             {"ignore_eos",                sampling.ignore_eos},
+            {"suppress_scripts",          sampling.suppress_scripts},
             {"stream",                    stream},
             {"n_probs",                   sampling.n_probs},
             {"min_keep",                  sampling.min_keep},
@@ -128,6 +129,7 @@ json task_params::to_json(bool only_metrics) const {
         {"n_keep",                    n_keep},
         {"n_discard",                 n_discard},
         {"ignore_eos",                sampling.ignore_eos},
+        {"suppress_scripts",          sampling.suppress_scripts},
         {"stream",                    stream},
         {"logit_bias",                format_logit_bias(sampling.logit_bias)},
         {"n_probs",                   sampling.n_probs},
@@ -589,6 +591,28 @@ task_params server_task::params_from_json_cmpl(
             params.sampling.logit_bias.insert(
                     params.sampling.logit_bias.end(),
                     logit_bias_eog.begin(), logit_bias_eog.end());
+        }
+
+        // after the request's own biases, so a request cannot lift the suppression by biasing a token itself;
+        // a request names its scripts as a list or a comma-separated string, an empty one suppresses none
+        params.sampling.suppress_scripts = params_base.sampling.suppress_scripts;
+        if (const auto it = data.find("suppress_scripts"); it != data.end()) {
+            params.sampling.suppress_scripts.clear();
+            const auto names = it->is_array() ? it->get<std::vector<std::string>>()
+                                              : string_split<std::string>(it->get<std::string>(), ',');
+            for (const auto & name : names) {
+                if (name.empty()) {
+                    continue;
+                }
+                if (params_base.sampling.logit_bias_scripts.count(name) == 0) {
+                    throw std::runtime_error("unknown script in suppress_scripts: " + name);
+                }
+                params.sampling.suppress_scripts.push_back(name);
+            }
+        }
+        for (const auto & name : params.sampling.suppress_scripts) {
+            const auto & bias = params_base.sampling.logit_bias_scripts.at(name);
+            params.sampling.logit_bias.insert(params.sampling.logit_bias.end(), bias.begin(), bias.end());
         }
     }
 
@@ -1880,6 +1904,17 @@ json server_task_result_rerank::to_json() {
     return json {
         {"index",            index},
         {"score",            score},
+        {"tokens_evaluated", n_tokens},
+    };
+}
+
+//
+// server_task_result_decision
+//
+json server_task_result_decision::to_json() {
+    return json {
+        {"index",            index},
+        {"scores",           scores},
         {"tokens_evaluated", n_tokens},
     };
 }

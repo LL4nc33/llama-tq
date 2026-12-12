@@ -1,0 +1,23 @@
+#version 450
+
+// dst[e] = the sum of n_slices slices of P elements in the scratch buffer, slice after slice (a fixed order)
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform Parameters {
+    uint P; uint n_slices; uint part; uint d_off;
+};
+
+layout(binding = 0) readonly buffer ScrBuf { float data_scr[]; };
+layout(binding = 1) buffer DstBuf { float data_d[]; };
+
+void main() {
+    // the dispatch is capped at the workgroup count limit, so threads stride over the elements
+    for (uint e = gl_GlobalInvocationID.x; e < P; e += gl_NumWorkGroups.x * gl_WorkGroupSize.x) {
+        float s = 0.0;
+        for (uint c = 0; c < n_slices; c++) {
+            s += data_scr[part + c * P + e];
+        }
+        data_d[d_off + e] = s;
+    }
+}

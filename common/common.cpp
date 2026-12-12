@@ -2,6 +2,7 @@
 #include "gguf.h"
 
 #include "common.h"
+#include "script-filter.h"
 #include "fit.h"
 #include "log.h"
 #include "llama.h"
@@ -1141,6 +1142,34 @@ struct common_init_result::impl {
     std::vector<llama_sampler_seq_config> samplers_seq_config;
 };
 
+static const std::map<common_decision_type, std::string> COMMON_DECISION_TYPE_NAMES = {
+    { COMMON_DECISION_TYPE_OPENJEV, "openjev" },
+    { COMMON_DECISION_TYPE_LEV,     "lev"     },
+    { COMMON_DECISION_TYPE_KEV,     "kev"     },
+    { COMMON_DECISION_TYPE_LAYA,    "laya"    },
+};
+
+static common_decision_type common_decision_type_from_string(const std::string & str) {
+    for (const auto & pair : COMMON_DECISION_TYPE_NAMES) {
+        if (pair.second == str) {
+            return pair.first;
+        }
+    }
+    return COMMON_DECISION_TYPE_UNKNOWN;
+}
+
+common_decision_type common_get_decision_type(const struct llama_model * model) {
+    char buf[64];
+    if (llama_model_meta_val_str(model, "general.architecture", buf, sizeof(buf)) < 0) {
+        return COMMON_DECISION_TYPE_NONE;
+    }
+    const std::string key = std::string(buf) + ".decision.type";
+    if (llama_model_meta_val_str(model, key.c_str(), buf, sizeof(buf)) < 0) {
+        return COMMON_DECISION_TYPE_NONE;
+    }
+    return common_decision_type_from_string(buf);
+}
+
 common_init_result::common_init_result(common_params & params) :
     pimpl(new impl{}) {
     auto mparams = common_model_params_to_llama(params);
@@ -1164,6 +1193,19 @@ common_init_result::common_init_result(common_params & params) :
     pimpl->model.reset(model);
 
     const llama_vocab * vocab = llama_model_get_vocab(model);
+
+    // this decision model returns a score for each token via the embeddings output
+    // TODO: maybe improve this in the future
+    const auto decision_type = common_get_decision_type(model);
+    if (decision_type == COMMON_DECISION_TYPE_LAYA || decision_type == COMMON_DECISION_TYPE_KEV) {
+        params.embedding    = true;
+        params.pooling_type = LLAMA_POOLING_TYPE_NONE;
+
+        cparams.embeddings   = true;
+        cparams.pooling_type = LLAMA_POOLING_TYPE_NONE;
+
+        LOG_INF("%s", "decision model reads the embeddings output, enabling embedding mode\n");
+    }
 
     // load and optionally apply lora adapters
     for (auto & la : params.lora_adapters) {
@@ -1205,6 +1247,14 @@ common_init_result::common_init_result(common_params & params) :
         params.sampling.logit_bias.insert(
                 params.sampling.logit_bias.end(),
                 params.sampling.logit_bias_eog.begin(), params.sampling.logit_bias_eog.end());
+    }
+
+    // the tokens that start a character of each script, so a request can suppress any of them
+    params.sampling.logit_bias_scripts = common_script_logit_biases(vocab);
+    for (const auto & script : params.sampling.suppress_scripts) {
+        const auto & bias = params.sampling.logit_bias_scripts[script];
+        LOG_INF("%s: suppressing %zu tokens that start a %s character\n", __func__, bias.size(), script.c_str());
+        params.sampling.logit_bias.insert(params.sampling.logit_bias.end(), bias.begin(), bias.end());
     }
 
     //if (params.sampling.penalty_last_n == -1) {
@@ -2176,3 +2226,7 @@ void common_context_seq_add(llama_context * ctx, llama_seq_id seq_id, llama_pos 
     llama_memory_seq_add(llama_get_memory(ctx), seq_id, p0, p1, delta);
 }
 
+std::string common_get_env(const std::string & name) {
+    const char * value = std::getenv(name.c_str());
+    return value == nullptr ? "" : value;
+}

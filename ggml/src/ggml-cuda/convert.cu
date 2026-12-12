@@ -504,7 +504,7 @@ static __global__ void dequantize_block_iq1_m(const void * __restrict__ vx, dst_
 }
 
 template<typename dst_t>
-static __global__ void dequantize_block_iq4_nl(const void * __restrict__ vx, dst_t * __restrict__ yy) {
+static __global__ void dequantize_block_iq4_nl(const void * __restrict__ vx, dst_t * __restrict__ yy, const int64_t k) {
 
     const int64_t i   = blockIdx.x;
     const block_iq4_nl * x = (const block_iq4_nl *) vx + i*(QK_K/QK4_NL);
@@ -512,6 +512,10 @@ static __global__ void dequantize_block_iq4_nl(const void * __restrict__ vx, dst
     const int64_t tid = threadIdx.x;
     const int64_t il = tid/8; // 0...3
     const int64_t ib = tid%8; // 0...7
+    // a thread block covers QK_K values, the data may end within it (k is a multiple of the 32-value blocks)
+    if (i*QK_K + 32*ib >= k) {
+        return;
+    }
     dst_t * y = yy + i*QK_K + 32*ib + 4*il;
     const uint8_t  * q4 = x[ib].qs + 4*il;
     const float d = (float)x[ib].d;
@@ -539,7 +543,7 @@ static __global__ void dequantize_block_iq4_xs(const void * __restrict__ vx, dst
 }
 
 template<typename dst_t>
-static __global__ void dequantize_block_mxfp4(const void * __restrict__ vx, dst_t * __restrict__ yy) {
+static __global__ void dequantize_block_mxfp4(const void * __restrict__ vx, dst_t * __restrict__ yy, const int64_t k) {
 
     const int64_t i   = blockIdx.x;
     const block_mxfp4 * x = (const block_mxfp4 *) vx + i*(QK_K/QK_MXFP4);
@@ -547,6 +551,10 @@ static __global__ void dequantize_block_mxfp4(const void * __restrict__ vx, dst_
     const int64_t tid = threadIdx.x;
     const int64_t il = tid/8; // 0...3
     const int64_t ib = tid%8; // 0...7
+    // a thread block covers QK_K values, the data may end within it (k is a multiple of the 32-value blocks)
+    if (i*QK_K + 32*ib >= k) {
+        return;
+    }
     dst_t * y = yy + i*QK_K + 32*ib + 4*il;
     const uint8_t  * q4 = x[ib].qs + 4*il;
     const float d = ggml_cuda_e8m0_to_fp32(x[ib].e);
@@ -666,7 +674,7 @@ static void dequantize_row_iq1_s_cuda(const void * vx, dst_t * y, const int64_t 
 template<typename dst_t>
 static void dequantize_row_iq4_nl_cuda(const void * vx, dst_t * y, const int64_t k, cudaStream_t stream) {
     const int nb = (k + QK_K - 1) / QK_K;
-    dequantize_block_iq4_nl<<<nb, 32, 0, stream>>>(vx, y);
+    dequantize_block_iq4_nl<<<nb, 32, 0, stream>>>(vx, y, k);
 }
 
 template<typename dst_t>
@@ -684,7 +692,7 @@ static void dequantize_row_iq4_xs_cuda(const void * vx, dst_t * y, const int64_t
 template<typename dst_t>
 static void dequantize_row_mxfp4_cuda(const void * vx, dst_t * y, const int64_t k, cudaStream_t stream) {
     const int nb = (k + QK_K - 1) / QK_K;
-    dequantize_block_mxfp4<<<nb, 32, 0, stream>>>(vx, y);
+    dequantize_block_mxfp4<<<nb, 32, 0, stream>>>(vx, y, k);
 }
 
 template <typename dst_t>

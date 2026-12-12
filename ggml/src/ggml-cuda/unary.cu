@@ -638,3 +638,40 @@ void ggml_cuda_op_relu_sqr(ggml_backend_cuda_context & ctx, ggml_tensor * relu_n
         unary_cuda<op_relu_sqr>((const float *)src->data, (float *)sqr_node->data, k, stream);
     }
 }
+
+// out = a + b*sigmoid(g), g one value per row of b (a shared expert's gate): the sigmoid, the product and the sum of
+// three nodes in one kernel, rounded as those nodes round (no fused multiply-add)
+static __global__ void k_sigmoid_mul_add(const float * __restrict__ g, const float * __restrict__ b, const float * __restrict__ a,
+        float * __restrict__ dst, const int64_t ne0, const int64_t nrows, const int64_t sg1) {
+    const int64_t row = blockIdx.y;
+    if (row >= nrows) {
+        return;
+    }
+    const float gate = op_sigmoid(g[row*sg1]);
+    for (int64_t i = (int64_t) blockIdx.x*blockDim.x + threadIdx.x; i < ne0; i += (int64_t) gridDim.x*blockDim.x) {
+        const int64_t j = row*ne0 + i;
+        dst[j] = __fadd_rn(a[j], __fmul_rn(b[j], gate));
+    }
+}
+
+bool ggml_cuda_op_sigmoid_mul_add(ggml_backend_cuda_context & ctx, ggml_tensor * sigmoid_node, ggml_tensor * mul_node, ggml_tensor * add_node) {
+    const ggml_tensor * g = sigmoid_node->src[0];
+    const ggml_tensor * b = mul_node->src[0] == sigmoid_node ? mul_node->src[1] : mul_node->src[0];
+    const ggml_tensor * a = add_node->src[0] == mul_node ? add_node->src[1] : add_node->src[0];
+    if (mul_node->src[1] != sigmoid_node || g->type != GGML_TYPE_F32 || b->type != GGML_TYPE_F32 || a->type != GGML_TYPE_F32 ||
+            add_node->type != GGML_TYPE_F32 || sigmoid_node->ne[0] != 1 || !ggml_is_contiguous(b) || !ggml_is_contiguous(a) ||
+            !ggml_is_contiguous(add_node) || !ggml_are_same_shape(a, b) || !ggml_are_same_shape(add_node, b) ||
+            ggml_nrows(sigmoid_node) != ggml_nrows(b) || ggml_nrows(g) != ggml_nrows(b) || g->ne[0] != 1) {
+        return false;
+    }
+    const int64_t ne0   = b->ne[0];
+    const int64_t nrows = ggml_nrows(b);
+    if (nrows > 65535 || b->ne[2]*b->ne[3] != 1 || g->ne[2]*g->ne[3] != 1) {
+        return false;
+    }
+    const dim3 grid((unsigned) std::min<int64_t>((ne0 + 255)/256, 16), (unsigned) nrows, 1);
+    k_sigmoid_mul_add<<<grid, 256, 0, ctx.stream()>>>((const float *) g->data, (const float *) b->data, (const float *) a->data,
+        (float *) add_node->data, ne0, nrows, g->nb[1]/sizeof(float));
+    return true;
+}
+

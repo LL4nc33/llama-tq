@@ -2254,6 +2254,9 @@ MODEL_TENSORS: dict[MODEL_ARCH, list[MODEL_TENSOR]] = {
         MODEL_TENSOR.INDEXER_K_PROJ,
         MODEL_TENSOR.INDEXER_Q_NORM,
         MODEL_TENSOR.INDEXER_K_NORM,
+        MODEL_TENSOR.FFN_GATE,
+        MODEL_TENSOR.FFN_UP,
+        MODEL_TENSOR.FFN_DOWN,
         MODEL_TENSOR.PLE_KEY,
         MODEL_TENSOR.PLE_VALUE,
         MODEL_TENSOR.PLE_NORM_KEY,
@@ -4586,6 +4589,8 @@ class GGMLQuantizationType(IntEnum):
     Q1_0    = 41
     PQ2_0   = 142
     PTQ1_0  = 143
+    Q2_0    = 42
+    F8_E4M3 = 43
 
 
 class ExpertGatingFuncType(IntEnum):
@@ -4643,6 +4648,8 @@ class LlamaFileType(IntEnum):
     MOSTLY_PQ2_0         = 141  # except 1d tensors
     MOSTLY_PQ2_0_LEGACY  = 142  # older value for the same format
     MOSTLY_PTQ1_0        = 143  # except 1d tensors
+    MOSTLY_Q2_0          = 41  # except 1d tensors
+    MOSTLY_F8_E4M3       = 42  # except 1d tensors
 
     GUESSED              = 1024  # not specified in the model file
 
@@ -4764,6 +4771,8 @@ GGML_QUANT_SIZES: dict[GGMLQuantizationType, tuple[int, int]] = {
     GGMLQuantizationType.Q1_0:    (128, 2 + 16),
     GGMLQuantizationType.PQ2_0:   (128, 2 + 32),
     GGMLQuantizationType.PTQ1_0:  (128, 24 + 2 + 2),
+    GGMLQuantizationType.Q2_0:    (64, 2 + 16),
+    GGMLQuantizationType.F8_E4M3: (1, 1),
 }
 
 

@@ -381,6 +381,8 @@ extern "C" {
     GGML_API void        ggml_fp32_to_bf16_row_ref(const float *, ggml_bf16_t *, int64_t);
     GGML_API void        ggml_fp32_to_bf16_row(const float *, ggml_bf16_t *, int64_t);
 
+    typedef struct { uint8_t bits; } ggml_fp8_e4m3_t;
+
     struct ggml_object;
     struct ggml_context;
     struct ggml_cgraph;
@@ -429,30 +431,34 @@ extern "C" {
         GGML_TYPE_MXFP4   = 39, // MXFP4 (1 block)
         GGML_TYPE_NVFP4   = 40, // NVFP4 (4 blocks, E4M3 scale)
         GGML_TYPE_Q1_0    = 41,
-        GGML_TYPE_KTQ2_1  = 42, // K-cache: 2-bit Lloyd-Max codebook + per-block RHT, 3.5 bpw
-        GGML_TYPE_KTQ3_1  = 43, // K-cache: 3-bit Lloyd-Max codebook + per-block RHT, 4.5 bpw
-        GGML_TYPE_KTQ4_1  = 44, // K-cache: 4-bit Lloyd-Max codebook + per-block RHT, 5.5 bpw
-        GGML_TYPE_KTQ1_1  = 45, // K-cache: 1-bit Lloyd-Max codebook + per-block RHT, 2.5 bpw
-        GGML_TYPE_VTQ1_1  = 46, // V-cache: 1-bit codebook only (rotation at graph level), 1.5 bpw
-        GGML_TYPE_VTQ2_1  = 47, // V-cache: 2-bit codebook only (rotation at graph level), 2.5 bpw
-        GGML_TYPE_VTQ3_1  = 48, // V-cache: 3-bit codebook only (rotation at graph level), 4.0 bpw
-        GGML_TYPE_VTQ4_1  = 49, // V-cache: 4-bit codebook only (rotation at graph level), 4.5 bpw
-        GGML_TYPE_VTQ2_2  = 50, // V-cache: Trellis v2, 2-bit group-Viterbi, 2.25 bpw (QK=128)
-        GGML_TYPE_VTQ3_2  = 51, // V-cache: Trellis v2, 3-bit group-Viterbi, 3.25 bpw (QK=128)
-        GGML_TYPE_VTQ4_2  = 52, // V-cache: Trellis v2, 4-bit group-Viterbi, 4.25 bpw (QK=128)
-        // GGML_TYPE_VTQ_MIXED = 53, removed, id reserved
-        GGML_TYPE_VTQ2_3  = 54, // V-cache: Trellis v2 + 4 fp16 outlier positions, 3.00 bpw
-        GGML_TYPE_VTQ3_3  = 55, // V-cache: Trellis v2 + 4 fp16 outlier positions, 4.00 bpw
-        GGML_TYPE_VTQ4_3  = 56, // V-cache: Trellis v2 + 4 fp16 outlier positions, 5.00 bpw
-        // GGML_TYPE_XKTQ2_1 = 57, removed (XQuant), id reserved
-        GGML_TYPE_VTQ3_V8 = 58, // V-cache: Trellis 3-bit + 2 fp16 outliers (v8 redesign of vtq3_3, 3.625 bpw)
-        GGML_TYPE_VTQ2_2S = 59, // V-cache: vtq2_2 with 12 state bits instead of 16 (fast encoder), 2.25 bpw
-        GGML_TYPE_VTQ3_2S = 60, // V-cache: vtq3_2 with 12 state bits instead of 16 (fast encoder), 3.25 bpw
-        GGML_TYPE_VTQ4_2S = 61, // V-cache: vtq4_2 with 12 state bits instead of 16 (fast encoder), 4.25 bpw
-        GGML_TYPE_KTQ2_3S = 62, // K-cache: 4 fp16 outliers + KTQ rotation + 12-bit trellis, 3.0 bpw
-        GGML_TYPE_KTQ3_3S = 63, // K-cache: 4 fp16 outliers + KTQ rotation + 12-bit trellis, 4.0 bpw
-        GGML_TYPE_KTQ4_3S = 64, // K-cache: 4 fp16 outliers + KTQ rotation + 12-bit trellis, 5.0 bpw
-        // 65..141 unused: the ternary weight types below use the ids that existing
+        GGML_TYPE_Q2_0    = 42,
+        GGML_TYPE_F8_E4M3 = 43,
+        // 42..99: ids of upstream types (Q2_0 = 42, F8_E4M3 = 43, ...); the KV cache types below moved to 100..122
+        // (they never appear in model files, only in saved KV states)
+        GGML_TYPE_KTQ2_1  = 100, // K-cache: 2-bit Lloyd-Max codebook + per-block RHT, 3.5 bpw
+        GGML_TYPE_KTQ3_1  = 101, // K-cache: 3-bit Lloyd-Max codebook + per-block RHT, 4.5 bpw
+        GGML_TYPE_KTQ4_1  = 102, // K-cache: 4-bit Lloyd-Max codebook + per-block RHT, 5.5 bpw
+        GGML_TYPE_KTQ1_1  = 103, // K-cache: 1-bit Lloyd-Max codebook + per-block RHT, 2.5 bpw
+        GGML_TYPE_VTQ1_1  = 104, // V-cache: 1-bit codebook only (rotation at graph level), 1.5 bpw
+        GGML_TYPE_VTQ2_1  = 105, // V-cache: 2-bit codebook only (rotation at graph level), 2.5 bpw
+        GGML_TYPE_VTQ3_1  = 106, // V-cache: 3-bit codebook only (rotation at graph level), 4.0 bpw
+        GGML_TYPE_VTQ4_1  = 107, // V-cache: 4-bit codebook only (rotation at graph level), 4.5 bpw
+        GGML_TYPE_VTQ2_2  = 108, // V-cache: Trellis v2, 2-bit group-Viterbi, 2.25 bpw (QK=128)
+        GGML_TYPE_VTQ3_2  = 109, // V-cache: Trellis v2, 3-bit group-Viterbi, 3.25 bpw (QK=128)
+        GGML_TYPE_VTQ4_2  = 110, // V-cache: Trellis v2, 4-bit group-Viterbi, 4.25 bpw (QK=128)
+        // GGML_TYPE_VTQ_MIXED = 111, removed, id reserved
+        GGML_TYPE_VTQ2_3  = 112, // V-cache: Trellis v2 + 4 fp16 outlier positions, 3.00 bpw
+        GGML_TYPE_VTQ3_3  = 113, // V-cache: Trellis v2 + 4 fp16 outlier positions, 4.00 bpw
+        GGML_TYPE_VTQ4_3  = 114, // V-cache: Trellis v2 + 4 fp16 outlier positions, 5.00 bpw
+        // GGML_TYPE_XKTQ2_1 = 115, removed (XQuant), id reserved
+        GGML_TYPE_VTQ3_V8 = 116, // V-cache: Trellis 3-bit + 2 fp16 outliers (v8 redesign of vtq3_3, 3.625 bpw)
+        GGML_TYPE_VTQ2_2S = 117, // V-cache: vtq2_2 with 12 state bits instead of 16 (fast encoder), 2.25 bpw
+        GGML_TYPE_VTQ3_2S = 118, // V-cache: vtq3_2 with 12 state bits instead of 16 (fast encoder), 3.25 bpw
+        GGML_TYPE_VTQ4_2S = 119, // V-cache: vtq4_2 with 12 state bits instead of 16 (fast encoder), 4.25 bpw
+        GGML_TYPE_KTQ2_3S = 120, // K-cache: 4 fp16 outliers + KTQ rotation + 12-bit trellis, 3.0 bpw
+        GGML_TYPE_KTQ3_3S = 121, // K-cache: 4 fp16 outliers + KTQ rotation + 12-bit trellis, 4.0 bpw
+        GGML_TYPE_KTQ4_3S = 122, // K-cache: 4 fp16 outliers + KTQ rotation + 12-bit trellis, 5.0 bpw
+        // 123..141 unused: the ternary weight types below use the ids that existing
         // GGUF files carry, so type_traits has empty (blck_size == 0) entries in between
         GGML_TYPE_PQ2_0   = 142, // 2-bit codes {-1,0,+1,+2} * d, group 128 (2.125 bpw)
         GGML_TYPE_PTQ1_0  = 143, // ternary base-3 packing, group 128 (1.75 bpw)
@@ -478,10 +484,21 @@ extern "C" {
          GGML_TYPE_IS_VTQ_TRELLIS_S(t))
     #define GGML_TYPE_IS_VTQ(t) (GGML_TYPE_IS_VTQ_CODEBOOK(t) || GGML_TYPE_IS_VTQ_TRELLIS(t))
 
-    // precision
+    // [TAG_GGML_PREC]
+    // this enum is used to declare the allowed numerical precision/data-types types that can be used during the compute of an op
+    // the declared types can be:
+    //  - result accumulation type
+    //  - source tensor data representation type
+    //  - etc.
+    // the precision parameters are stored as ggml_tensor.op_params to the respective ops
     enum ggml_prec {
-        GGML_PREC_DEFAULT =  0, // stored as ggml_tensor.op_params, 0 by default
-        GGML_PREC_F32     = 10,
+        GGML_PREC_UNDEFINED = 0,
+        GGML_PREC_DEFAULT   = 0,  // note: deprecated, use GGML_PREC_UNDEFINED
+        GGML_PREC_F32       = 10,
+        GGML_PREC_BF16      = 15,
+        GGML_PREC_F16       = 20,
+        GGML_PREC_Q8        = 30,
+        GGML_PREC_Q4        = 40,
     };
 
     // op hint
@@ -522,6 +539,8 @@ extern "C" {
         GGML_FTYPE_MOSTLY_Q1_0    = 27, // except 1d tensors
         GGML_FTYPE_MOSTLY_PQ2_0   = 128, // except 1d tensors
         GGML_FTYPE_MOSTLY_PTQ1_0  = 129, // except 1d tensors
+        GGML_FTYPE_MOSTLY_Q2_0    = 28, // except 1d tensors
+        GGML_FTYPE_MOSTLY_F8_E4M3 = 29, // except 1d tensors
     };
 
     // available tensor operations:
@@ -610,6 +629,7 @@ extern "C" {
         GGML_OP_FLASH_ATTN_BACK,
         GGML_OP_SSM_CONV,
         GGML_OP_SSM_SCAN,
+        GGML_OP_SSM_SCAN_BACK,
         GGML_OP_WIN_PART,
         GGML_OP_WIN_UNPART,
         GGML_OP_GET_REL_POS,
@@ -622,6 +642,8 @@ extern "C" {
         GGML_OP_GATED_DELTA_NET_BACK,
         GGML_OP_DSV4_HC_PRE,
         GGML_OP_DSV4_HC_POST,
+        GGML_OP_LIGHTNING_INDEXER,
+        GGML_OP_TOP_K_MASK,
 
         GGML_OP_UNARY,
 
@@ -664,6 +686,7 @@ extern "C" {
         GGML_UNARY_OP_CEIL,
         GGML_UNARY_OP_ROUND,
         GGML_UNARY_OP_TRUNC,
+        GGML_UNARY_OP_ERF,
 
         GGML_UNARY_OP_COUNT,
     };
@@ -675,6 +698,7 @@ extern "C" {
         GGML_GLU_OP_SWIGLU_OAI,
         GGML_GLU_OP_GEGLU_ERF,
         GGML_GLU_OP_GEGLU_QUICK,
+        GGML_GLU_OP_SWIGLU_CLAMP,
 
         GGML_GLU_OP_COUNT,
     };
@@ -1066,6 +1090,15 @@ extern "C" {
             struct ggml_context * ctx,
             struct ggml_tensor  * a);
 
+    // Gauss error function erf(x), e.g. for the gradient of the exact (erf-based) GELU
+    GGML_API struct ggml_tensor * ggml_erf(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * a);
+
+    GGML_API struct ggml_tensor * ggml_erf_inplace(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * a);
+
     GGML_API struct ggml_tensor * ggml_sin(
             struct ggml_context * ctx,
             struct ggml_tensor  * a);
@@ -1411,6 +1444,12 @@ extern "C" {
             float                 alpha,
             float                 limit);
 
+    GGML_API struct ggml_tensor * ggml_swiglu_clamp(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * a,
+            struct ggml_tensor  * b,
+            float                 limit);
+
     // normalize along rows
     GGML_API struct ggml_tensor * ggml_norm(
             struct ggml_context * ctx,
@@ -1466,6 +1505,52 @@ extern "C" {
             struct ggml_tensor  * b,
             float                 eps);
 
+    // [TAG_GGML_PREC]
+    // set the minimum required accumulator type for the implementation to use during the compute
+    // for example:
+    //  - GGML_PREC_F32  - requires accumulation of the results in F32
+    //  - GGML_PREC_BF16 - can accumulate the results in BF16, F32
+    //  - GGML_PREC_F16  - can accumulate the results in F16, F32
+    //  - GGML_PREC_Q8   - not allowed
+    //  - GGML_PREC_Q4   - not allowed
+    //
+    // return false on faliure
+    GGML_API bool ggml_prec_set_acc(
+            struct ggml_tensor * a,
+            enum ggml_prec       prec);
+
+    // [TAG_GGML_PREC]
+    // set the smallest rank that the implementation can use to internally convert the src[idx] data to
+    // ranks in decreasing order:
+    //  - GGML_PREC_F32  - GGML_TYPE_F32
+    //  - GGML_PREC_BF16 - GGML_TYPE_BF16
+    //  - GGML_PREC_F16  - GGML_TYPE_F16,
+    //  - GGML_PREC_Q8   - GGML_TYPE_Q8_0, GGML_TYPE_Q8_1, GGML_TYPE_Q8_K, etc.
+    //  - GGML_PREC_Q4   - GGML_TYPE_Q4_0, GGML_TYPE_Q4_1, GGML_TYPE_Q4_K, GGML_TYPE_NVFP4, GGML_TYPE_MXFP4, etc.
+    //
+    // for example:
+    //   - ggml_prec_set_src(a, GGML_PREC_Q8, 1):
+    //     - allows the implementation to quantize F32, BF16, F16 data of src[1] down to GGML_TYPE_Q8_0
+    //     - cannot quantize it down to GGML_TYPE_Q4_0 or GGML_TYPE_NVFP4
+    //   - ggml_prec_set_src(a, GGML_PREC_Q4, 1):
+    //     - allows the implementation to quantize F32, BF16, F16 data of src[1] down to 4-bit datatypes such as GGML_TYPE_Q4_K, GGML_TYPE_NVFP4 etc.
+    //
+    // return false on faliure
+    GGML_API bool ggml_prec_set_src(
+            struct ggml_tensor * a,
+            enum ggml_prec       prec,
+            int                  idx);
+
+    // [TAG_GGML_PREC]
+    // get the accumulator / src[idx] precision set by the functions above
+    // return GGML_PREC_UNDEFINED when the op does not carry the requested precision
+    GGML_API enum ggml_prec ggml_prec_get_acc(
+            const struct ggml_tensor * a);
+
+    GGML_API enum ggml_prec ggml_prec_get_src(
+            const struct ggml_tensor * a,
+            int                        idx);
+
     // A: k columns, n rows => [ne03, ne02, n, k]
     // B: k columns, m rows  (i.e. we transpose it internally) => [ne03 * x, ne02 * y, m, k]
     // result is n columns, m rows => [ne03 * x, ne02 * y, m, n]
@@ -1476,9 +1561,10 @@ extern "C" {
 
     // change the precision of a matrix multiplication
     // set to GGML_PREC_F32 for higher precision (useful for phi-2)
-    GGML_API void ggml_mul_mat_set_prec(
+    GGML_DEPRECATED(GGML_API void ggml_mul_mat_set_prec(
             struct ggml_tensor * a,
-            enum ggml_prec       prec);
+            enum ggml_prec       prec),
+        "use ggml_prec_set_acc() instead");
 
     // change the hint of a matrix multiplication
     GGML_API void ggml_mul_mat_set_hint(
@@ -2448,9 +2534,10 @@ extern "C" {
             float                 max_bias,
             float                 logit_softcap);
 
-    GGML_API void ggml_flash_attn_ext_set_prec(
+    GGML_DEPRECATED(GGML_API void ggml_flash_attn_ext_set_prec(
             struct ggml_tensor * a,
-            enum ggml_prec       prec);
+            enum ggml_prec       prec),
+        "use ggml_prec_set_acc() instead");
 
     GGML_API enum ggml_prec ggml_flash_attn_ext_get_prec(
             const struct ggml_tensor * a);
@@ -2465,6 +2552,21 @@ extern "C" {
     GGML_API void ggml_flash_attn_ext_add_sinks(
             struct ggml_tensor * a,
             struct ggml_tensor * sinks);
+
+    GGML_API bool ggml_flash_attn_ext_has_indexed_bias(const struct ggml_tensor * a);
+
+    // same as ggml_flash_attn_ext_add_indexed_bias (upstream name)
+    GGML_API void ggml_flash_attn_ext_set_bias(
+            struct ggml_tensor * a,
+            struct ggml_tensor * bias,
+            struct ggml_tensor * bias_idxs);
+
+    // Add table[indices[key, query], head, query] to the mask, in F32.
+    // Queries from all streams are flattened in stream order. Indices must be in [0, table->ne[0]).
+    GGML_API void ggml_flash_attn_ext_add_indexed_bias(
+            struct ggml_tensor * a,
+            struct ggml_tensor * table,
+            struct ggml_tensor * indices);
 
     // gradients of a ggml_flash_attn_ext node fa for the output gradient d (shape of fa):
     // one F32 tensor with dQ, dK, dV (shapes of q, k, v, contiguous) and dSinks (n_head) back to back,
@@ -2490,6 +2592,21 @@ extern "C" {
             struct ggml_tensor  * B,
             struct ggml_tensor  * C,
             struct ggml_tensor  * ids);
+
+    // backward pass of ggml_ssm_scan: grad is the gradient of its result (outputs y and final states).
+    // Returns one F32 buffer [dx | ddt | dA | dB | dC | ds]: each part contiguous in the shape of its input,
+    // except ds, the gradient of the initial state of each sequence [d_state, head_dim, n_head, n_seqs]
+    // (the rows of s selected by ids)
+    GGML_API struct ggml_tensor * ggml_ssm_scan_back(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * s,
+            struct ggml_tensor  * x,
+            struct ggml_tensor  * dt,
+            struct ggml_tensor  * A,
+            struct ggml_tensor  * B,
+            struct ggml_tensor  * C,
+            struct ggml_tensor  * ids,
+            struct ggml_tensor  * grad);
 
     // partition into non-overlapping windows with padding if needed
     // example:
@@ -2666,6 +2783,54 @@ extern "C" {
             struct ggml_tensor  * residual,
             struct ggml_tensor  * post,
             struct ggml_tensor  * comb);
+
+    // hc_post with identity mixing whose post weights are computed in place from logits (qwen4exp gated residual):
+    //   post[h, t] = scale_out*sigmoid(scale_in*post_logits[h, t])
+    GGML_API struct ggml_tensor * ggml_dsv4_hc_post_gated(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * x,
+            struct ggml_tensor  * residual,
+            struct ggml_tensor  * post_logits,
+            float                 scale_in,
+            float                 scale_out);
+
+    // DSA lightning indexer
+    //
+    // q:       [n_embd_idx, n_head_idx, n_batch, ne3 ]
+    // k:       [n_embd_idx, 1,          n_kv,    ne3 ]
+    // weights: [n_head_idx, n_batch,    1,       ne3 ] !! prescaled !!
+    // mask:    [n_kv,       n_batch,    1,       ne33] !! f16 !!
+    // res:     [n_kv,       n_batch,    1,       ne3 ]
+    //
+    // broadcast:
+    //   ne3 % ne33 == 0
+    //
+    GGML_API struct ggml_tensor * ggml_lightning_indexer(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * q,
+            struct ggml_tensor  * k,
+            struct ggml_tensor  * weights,
+            struct ggml_tensor  * mask);
+
+    // top-k sparse attention mask: keep the mask cells of the live picks and the extra cells, set the rest to -inf
+    //
+    // mask:   [n_kv,    m1,  m2,  m3]  f16 or f32, broadcast to the rows of top_k
+    // top_k:  [n_top,   ne1, ne2, ne3] i32, picks of each row
+    // score:  [n_pick,  ne1, ne2, ne3] f32, can be NULL: a pick is live when its score is above -inf, else every pick is live
+    // blocks: [n_blk,   n_pick]        i32, can be NULL: the member cells of each pick, else a pick is a cell
+    // extra:  [n_extra, ne1, ne2, ne3] i32, can be NULL: cells of each row kept without a pick
+    // res:    [n_kv,    ne1, ne2, ne3] same type as mask
+    //
+    // res[c, i] = mask[c, i % m] when c is a cell of a live pick of row i or an extra cell of row i, else -inf
+    // picks and cells out of range are skipped
+    //
+    GGML_API struct ggml_tensor * ggml_top_k_mask(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * mask,
+            struct ggml_tensor  * top_k,
+            struct ggml_tensor  * score,
+            struct ggml_tensor  * blocks,
+            struct ggml_tensor  * extra);
 
     // custom operators
 

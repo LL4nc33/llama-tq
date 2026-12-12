@@ -2,6 +2,7 @@
 
 #include "chat.h"
 #include "common.h"
+#include "script-filter.h"
 #include "tq-profile.h"
 #include "download.h"
 #include "hf-cache.h"
@@ -670,7 +671,8 @@ static bool common_params_parse_ex(int argc, char ** argv, common_params_context
     }
 
     // tools that act on the machine must not be reachable from any web page a browser on it opens
-    if ((!params.server_tools.empty() || params.webui_mcp_proxy) && !params.cors_origins_explicit) {
+    if ((!params.server_tools.empty() || params.webui_mcp_proxy || !params.mcp_servers_config.empty() || !params.mcp_servers_json.empty())
+            && !params.cors_origins_explicit) {
         LOG_WRN("server tools or the MCP proxy are enabled, using localhost as default CORS origin (change via --cors-origins)\n");
         params.cors_origins = "localhost";
     }
@@ -1659,6 +1661,24 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
             params.sampling.ignore_eos = true;
         }
     ).set_sparam());
+    add_opt(common_arg(
+        {"--suppress-scripts"}, "LIST",
+        "never generate characters of these scripts, for models that drift into them in other languages: a comma-separated\n"
+        "list of cjk, cyrillic, greek, hebrew, arabic, thai, indic (the server takes \"suppress_scripts\" per request as well)",
+        [](common_params & params, const std::string & value) {
+            params.sampling.suppress_scripts.clear();
+            for (const auto & s : string_split<std::string>(value, ',')) {
+                if (s.empty()) {
+                    continue;
+                }
+                const auto & known = common_scripts();
+                if (std::find(known.begin(), known.end(), s) == known.end()) {
+                    throw std::invalid_argument("unknown script: " + s);
+                }
+                params.sampling.suppress_scripts.push_back(s);
+            }
+        }
+    ).set_sparam().set_env("LLAMA_ARG_SUPPRESS_SCRIPTS"));
     add_opt(common_arg(
         {"--temp", "--temperature"}, "N",
         string_format("temperature (default: %.2f)", (double)params.sampling.temp),
@@ -3165,12 +3185,69 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         {"--tools"}, "TOOL1,TOOL2,...",
         "experimental: whether to enable built-in tools for AI agents - do not enable in untrusted environments (default: no tools)\n"
         "specify \"all\" to enable all tools\n"
-        "available tools: read_file, file_glob_search, grep_search, exec_shell_command, write_file, edit_file, apply_diff\n"
+        "available tools: read_file, file_glob_search, grep_search, exec_shell_command, write_file, edit_file, get_info\n"
         "note: for security reasons, this will limit --cors-origins to localhost by default",
         [](common_params & params, const std::string & value) {
             params.server_tools = parse_csv_row(value);
         }
     ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_TOOLS"));
+    add_opt(common_arg(
+        {"--tools-runtime"}, "OPTION",
+        "experimental: run tools in a separate runtime environment (default: none, use host environment)\n"
+        "available options:\n"
+        "  'docker:<image>', 'podman:<image>': spin up a new container and reuse it for all invocations, clean up on server exit\n"
+        "  'docker-container:<id>', 'podman-container:<id>': use an existing container by ID, won't stop on server exit\n"
+        "  'ssh:<target>': run tools on a remote POSIX host over SSH, key-based auth and a trusted host key are required\n",
+        [](common_params & params, const std::string & value) {
+            params.server_tools_runtime = value;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_TOOLS_RUNTIME"));
+    add_opt(common_arg(
+        {"--allow-unauthenticated-tools"},
+        "allow server tools, MCP servers or MCP proxy on a non-loopback address without an API key - only for trusted networks (default: disabled)",
+        [](common_params & params) {
+            params.server_tools_allow_unauth = true;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_ALLOW_UNAUTHENTICATED_TOOLS"));
+    add_opt(common_arg(
+        {"--mcp-servers-config"}, "PATH",
+        "experimental: path to JSON file with MCP server definitions (Cursor-compatible format) - do not enable in untrusted environments (default: none)\n"
+        "note: for security reasons, this will limit --cors-origins to localhost by default",
+        [](common_params & params, const std::string & value) {
+            params.mcp_servers_config = value;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_MCP_SERVERS_CONFIG"));
+    add_opt(common_arg(
+        {"--mcp-servers-json"}, "JSON",
+        "experimental: inline JSON with MCP server definitions (Cursor-compatible format) - do not enable in untrusted environments (default: none)\n"
+        "note: for security reasons, this will limit --cors-origins to localhost by default",
+        [](common_params & params, const std::string & value) {
+            params.mcp_servers_json = value;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_MCP_SERVERS_JSON"));
+    add_opt(common_arg(
+        {"-ag", "--agent"},
+        {"-no-ag", "--no-agent"},
+        "whether to enable the MCP proxy and all built-in tools - do not enable in untrusted environments (default: disabled)\n"
+        "note: for security reasons, this will limit --cors-origins to localhost by default",
+        [](common_params & params, bool value) {
+            if (value) {
+                params.server_tools = {"all"};
+                params.webui_mcp_proxy = true;
+            } else {
+                params.server_tools.clear();
+                params.webui_mcp_proxy = false;
+            }
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_AGENT"));
+    add_opt(common_arg(
+        {"--ui-agent"},
+        "enable agent mode in the UI with nothing enabled on the server: the tools that run in the browser and MCP servers the browser reaches itself (default: disabled)\n"
+        "note: not needed with --agent, --tools or --webui-mcp-proxy, they enable agent mode in the UI too",
+        [](common_params & params) {
+            params.ui_agent = true;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_UI_AGENT"));
     add_opt(common_arg(
         {"--webui"},
         {"--no-webui"},

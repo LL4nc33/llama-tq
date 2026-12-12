@@ -153,7 +153,8 @@ curl -s localhost:8080/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"messages":[{"role":"user","content":"Capital of Austria? One word."}],"max_tokens":10}'
 ```
 
-**ngram-spec note:** `--spec-type ngram-cache` is lossless and content-dependent —
+**ngram-spec note:** `--spec-type ngram-cache` does not change the output beyond rounding (the model verifies every
+drafted token) and is content-dependent —
 the cache learns from generated text, so short prompts show no speed-up (draft
 stats read `#gen drafts = 0`). On repetitive content (code, lists, repeated
 structure) it kicks in: measured ~33 t/s → ~59 t/s (≈1.8×) on gemma-4-12B (2026-07, 1× RTX 2060 12 GB).

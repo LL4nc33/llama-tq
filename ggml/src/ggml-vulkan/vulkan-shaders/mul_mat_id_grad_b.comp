@@ -1,0 +1,76 @@
+#version 450
+
+// Y[c, pair] = sum over r of as[c, r, k] * grad_c[r, e, t] for the routing pairs (e, t) of expert k, written per pair
+// (Y [D_in, n_used * n_tokens]); mul_mat_id_grad_b_sum then adds the slots that share a b row. A 16 x 16 workgroup
+// computes 32 values of c for 32 pairs of expert k, 16 rows r at a time through shared memory. A_TYPE is float, or
+// float16_t for weights dequantized to f16.
+
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_control_flow_attributes : require
+
+#include "moe_grad_head.glsl"
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(binding = 0) readonly buffer A     { A_TYPE data_a[];    };
+layout(binding = 1) readonly buffer G     { float data_g[];     };
+layout(binding = 2) readonly buffer Table { uint  data_table[]; };
+layout(binding = 3) writeonly buffer Y    { float data_y[];     };
+
+shared float sw[16][33];
+shared float sg[16][33];
+shared uint  spair[32];
+
+void main() {
+    const uint tx = gl_LocalInvocationID.x, ty = gl_LocalInvocationID.y;
+    const uint tid = ty * 16 + tx;
+    const uint c0 = gl_WorkGroupID.x * 32, k = gl_WorkGroupID.z;
+    const uint start = data_table[k], end = data_table[k + 1];
+    const uint j0 = start + gl_WorkGroupID.y * 32;
+    if (j0 >= end) {
+        return; // the whole workgroup: this expert has fewer pairs
+    }
+    if (tid < 32) {
+        spair[tid] = j0 + tid < end ? data_table[p.n_expert + 1 + j0 + tid] : 0xFFFFFFFFu;
+    }
+    barrier();
+
+    const uint a_base = p.a_off + k * p.D_in * p.D_out;
+    float acc[2][2] = {{0.0, 0.0}, {0.0, 0.0}};
+    for (uint r0 = 0; r0 < p.D_out; r0 += 16) {
+        for (uint idx = tid; idx < 16 * 32; idx += 256) {
+            // weights: 32 adjacent c of row r0 + rr
+            const uint rr = idx / 32, x = idx % 32;
+            sw[rr][x] = (c0 + x < p.D_in && r0 + rr < p.D_out) ? float(data_a[a_base + c0 + x + (r0 + rr) * p.D_in]) : 0.0;
+            // gradient: 16 adjacent r of pair jj
+            const uint rg = idx % 16, jj = idx / 16;
+            const uint pr = spair[jj];
+            float gv = 0.0;
+            if (pr != 0xFFFFFFFFu && r0 + rg < p.D_out) {
+                gv = data_g[p.g_off + r0 + rg + (pr % p.n_used) * p.g_s1 + (pr / p.n_used) * p.g_s2];
+            }
+            sg[rg][jj] = gv;
+        }
+        barrier();
+        [[unroll]] for (uint rr = 0; rr < 16; rr++) {
+            [[unroll]] for (uint i = 0; i < 2; i++) {
+                [[unroll]] for (uint l = 0; l < 2; l++) {
+                    acc[i][l] += sw[rr][tx + 16 * i] * sg[rr][ty + 16 * l];
+                }
+            }
+        }
+        barrier();
+    }
+    [[unroll]] for (uint l = 0; l < 2; l++) {
+        const uint pr = spair[ty + 16 * l];
+        if (pr == 0xFFFFFFFFu) {
+            continue;
+        }
+        [[unroll]] for (uint i = 0; i < 2; i++) {
+            const uint c = c0 + tx + 16 * i;
+            if (c < p.D_in) {
+                data_y[c + pr * p.D_in] = acc[i][l];
+            }
+        }
+    }
+}

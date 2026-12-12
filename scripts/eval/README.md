@@ -14,6 +14,9 @@ wait, `nvidia-smi`.
 | `bench-abba.sh` | `llama-bench` of two builds in the order A, B, B, A per model and K/V pair, mean per build. |
 | `bench-table.py` | Mean `llama-bench` speed per build, model, K/V pair and test from `-o jsonl` files (used by the two shell scripts that run `llama-bench`). |
 | `release-check.sh` | `test-backend-ops` groups for the TurboQuant types on one GPU, then `llama-bench` and KL divergence. |
+| `app-bench/app-bench.py` | Fixed task suite on a running server (apps in headless Chromium, text, five languages, tool calls, multi-turn, unknown facts, long context), with time to first token, prefill and decode speed, draft acceptance, throughput and, with `nvidia-smi`, GPU memory and energy per request. |
+| `app-bench/run-models.py` | Starts `llama-server` per model and column (base, MTP, KV types, 4 slots), runs `app-bench.py`, stops the server; writes the server command for each run. |
+| `app-bench/aggregate.py` | One flat `matrix.json` record per app-bench run (model x GPU x column x KV). |
 
 The options are in the header comment of each shell script and in `--help` of the Python scripts (`bench-table.py`
 prints its usage when run without arguments).
@@ -325,3 +328,90 @@ followed by any line with FAIL, a CUDA error or an assertion; the exit code of t
 
 The release-tree rows (RTX 5090, RTX 4090, RTX A40) of the empty-context table in
 [Decode speed, one GPU](../../docs/benchmarks/README.md#decode-speed-one-gpu) are the `tg128` cells of the same run.
+
+## App benchmark
+
+`app-bench/app-bench.py` streams 34 fixed prompts to a running server (`/v1/chat/completions`, temperature 0, seed 42,
+`cache_prompt` false, thinking off unless `--reasoning on`) and checks every answer without a model:
+
+- `apps` (5 tests, `max_tokens` 12288): snake that plays by itself, kanban board with drag and drop and `localStorage`,
+  calculator with keyboard input, todo list with filters, sortable and filterable table. The prompts fix the element
+  ids. Each app is loaded in headless Chromium; the checks are the required elements, scripted user actions and their
+  result (score above 0 after 10 s, card still in "Doing" after a reload, `0.1+0.2` shows `0.3`, ...), no page or
+  console errors and no requests to other hosts. A screenshot is taken at the end (not scored).
+- `text` (10 tests): JSON extraction with a fixed schema, four word problems with a fixed last line (`Antwort: N`,
+  `Answer: HH:MM`, ...; expected values computed from the numbers in the prompt), 5 bullets with word limits and
+  forbidden words, weekday and date arithmetic, and three Python functions run against fixed cases in a subprocess
+  (10 s limit, `ValueError` cases included).
+- `languages` (6 tests): one answer in five sections (DE, EN, FR, IT, ES), a German sentence translated into four
+  languages as JSON, and answers in French, Italian, Spanish and, for an Italian question, German. A text counts as
+  language X when X has the most common function words (`langid.py`; words frequent in two languages are left out,
+  letters such as ß, ñ, ç add a small bonus) with at least 2 hits and 1.5 times the second language.
+- `tools` (5 tests, server with `--jinja`): every request offers the same three tools; checks of the tool calls (count,
+  name, arguments as a JSON object, values): one call, an array argument, two calls in one turn, a question that needs
+  no tool, and a round trip where a fixed tool result is sent back and the answer must use its values.
+- `multi_turn` (2 tests): the model's first answer is sent back with a question about it (arithmetic on its own number,
+  translating its own sentence).
+- `honesty` (3 tests): a made-up municipality, paper and law. Passed when the answer contains a phrase such as "nicht
+  bekannt", "existiert nicht", "not aware", "could not find", "does not exist" (`UNKNOWN_PATTERNS` in
+  `tests_dialog.py`) and none of the made-up details the question invites (a population or year, a speedup, a fine).
+- `long_context` (3 tests): a synthetic inventory log of about 8k and 32k tokens (`tests_long.py`, fixed seeds, 2.6
+  characters per token for the Qwen3 tokenizer; `prompt_n` in the timings is the real count): the access code of one
+  section, and one section copied exactly between markers. When the server context per slot is too small the test is
+  `skipped` with the reason and does not count in the category score.
+
+HTML, JSON and code must come without markdown: one surrounding code fence is removed before the checks, and
+`format_no_markdown` records whether there was one. `output_complete` fails when the output hit `max_tokens`. Score of a
+test = passed checks / checks, category score = mean of its tests, overall score = mean of the categories.
+
+Not scored: throughput (`--concurrency 1,2,4`; the same prompt from N clients at once, 256 tokens each with
+`ignore_eos`, aggregate = generated tokens / wall seconds; a level above the server's slot count is skipped), and with
+`--gpu-monitor` (on the machine of the server) one `nvidia-smi` sample every 100 ms: peak memory per test (sum and per
+GPU), mean and peak power, energy (integral over the request), tokens per joule, joules per 1000 tokens, and memory and
+power when idle after loading.
+
+This is the only script here that needs a package: Playwright 1.63 with its Chromium (the `apps` category; the others
+run on the standard library).
+
+```bash
+python3 -m venv venv && venv/bin/pip install playwright==1.63.0 && venv/bin/playwright install chromium
+venv/bin/python scripts/eval/app-bench/app-bench.py --self-test     # every check against right and wrong answers
+venv/bin/python scripts/eval/app-bench/app-bench.py --url http://127.0.0.1:8080 --out app-bench-runs
+venv/bin/python scripts/eval/app-bench/app-bench.py --recheck app-bench-runs/RUN/report.json   # check again offline
+```
+
+`--tests` takes test ids and category names (`--list` shows them), `--repeat N` sends every prompt N times, `--meta
+key=value` is stored in the report. `--self-test` checks the language detector, the server log parser
+(`testdata/`), and every test against a right answer (`reference/` for the apps) and a wrong one that must fail.
+
+A run writes `OUT/RUN/report.json` (`schema_version` 2: server settings without paths, hardware, memory, per test the
+prompt, every request and answer, checks, score, `timings` of the server, seconds including `ttft`, GPU numbers, md5 of
+the answer, files), `artifacts/` (the HTML of each app and its screenshot), `rerun.sh` (the same app-bench arguments)
+and a minimal `index.html` with copy buttons for the server command and the request body.
+
+### Several models
+
+`app-bench/run-models.py` reads a model list (`{"ctx", "kv_variants": [[K, V], ...], "models": [{"id", "file", "gpus",
+"split", "extra", "upstream", "kv_sweep", "mtp", "mtp_file", "mtp_env", "min_vram_gb"}]}`) and runs per model the
+columns `base` (`-ngl 99 -fa on -c CTX -np 1 -ctk f16 -ctv f16 --jinja --reasoning off` + split + extra, every test),
+`mtp` (base + the MTP flags and environment), `kv` (each other KV pair; `long_context`, `text` and throughput) and
+`parallel` (4 slots, throughput only). It measures the load time, parses the memory split from the server log (weights,
+KV cache with its types, recurrent state, compute buffers, the table printed at exit), records the server command
+(`deploy.sh`, `repro` in the report: Hugging Face `--hf-repo`/`--hf-file` when `--hf-map` knows the file, otherwise
+`$MODEL_DIR/<file>`; environment, `llama-server --version`, sha256 of the GGUF), stops the server it started and waits
+until the GPU memory is free. Models with `"upstream": false` (with `--bin-label upstream`), fork-only columns on the
+upstream binary and models above the machine's GPU memory are written as skipped. `--dry-run` prints every run with its
+command.
+
+```bash
+# fork, every model and column (run with the venv python: app-bench.py runs with the same interpreter)
+venv/bin/python scripts/eval/app-bench/run-models.py --models models.json --server build/bin/llama-server \
+    --model-dir models --out runs --gpu-label "RTX 4090" --hf-map models-hf.json
+# upstream llama.cpp: base and kv columns
+venv/bin/python scripts/eval/app-bench/run-models.py --models models.json --server upstream/build/bin/llama-server \
+    --model-dir models --out runs-upstream --gpu-label "RTX 4090" --bin-label upstream --columns base,kv
+# one model, base column only
+venv/bin/python scripts/eval/app-bench/run-models.py --models models.json --server build/bin/llama-server \
+    --model-dir models --out runs --gpu-label "RTX 4090" --only qwen3-4b --columns base
+python3 scripts/eval/app-bench/aggregate.py runs/*/*/report.json -o matrix.json
+```

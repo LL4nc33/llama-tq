@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Snake (reference)</title>
+<style>
+  body { font-family: sans-serif; background: #222; color: #eee; text-align: center; }
+  canvas { background: #111; display: block; margin: 12px auto; }
+</style>
+</head>
+<body>
+<canvas id="board" width="400" height="400"></canvas>
+<button id="start">Start</button>
+<label>Speed <input type="range" id="speed" min="1" max="10" value="5"></label>
+<p>Score: <span id="score">0</span> <span id="status"></span></p>
+<script>
+const N = 20, CELL = 20, ctx = document.getElementById("board").getContext("2d");
+const scoreEl = document.getElementById("score"), statusEl = document.getElementById("status");
+let snake, food, score, timer = null;
+
+function key(p) { return p.x + "," + p.y; }
+function inside(p) { return p.x >= 0 && p.y >= 0 && p.x < N && p.y < N; }
+function neighbours(p) {
+  return [{x: p.x + 1, y: p.y}, {x: p.x - 1, y: p.y}, {x: p.x, y: p.y + 1}, {x: p.x, y: p.y - 1}].filter(inside);
+}
+function placeFood() {
+  const free = [];
+  for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) if (!snake.some(s => s.x === x && s.y === y)) free.push({x, y});
+  food = free[Math.floor(Math.random() * free.length)];
+}
+// Breadth-first search from the head to the food; returns the first step or null.
+function nextStep() {
+  const blocked = new Set(snake.slice(0, -1).map(key)), head = snake[0];
+  const prev = new Map([[key(head), null]]), queue = [head];
+  while (queue.length) {
+    const p = queue.shift();
+    if (p.x === food.x && p.y === food.y) {
+      let step = p;
+      while (prev.get(key(step)) && key(prev.get(key(step))) !== key(head)) step = prev.get(key(step));
+      return step;
+    }
+    for (const n of neighbours(p)) if (!blocked.has(key(n)) && !prev.has(key(n))) { prev.set(key(n), p); queue.push(n); }
+  }
+  return neighbours(head).find(n => !blocked.has(key(n))) || null;
+}
+function draw() {
+  ctx.fillStyle = "#111"; ctx.fillRect(0, 0, N * CELL, N * CELL);
+  ctx.fillStyle = "#e33"; ctx.fillRect(food.x * CELL, food.y * CELL, CELL - 1, CELL - 1);
+  snake.forEach((s, i) => { ctx.fillStyle = i ? "#3c3" : "#9f9"; ctx.fillRect(s.x * CELL, s.y * CELL, CELL - 1, CELL - 1); });
+}
+function tick() {
+  const step = nextStep();
+  if (!step) { clearInterval(timer); timer = null; statusEl.textContent = "Game over"; return; }
+  snake.unshift(step);
+  if (step.x === food.x && step.y === food.y) { score++; scoreEl.textContent = score; placeFood(); } else snake.pop();
+  draw();
+}
+function interval() { return 1000 / (2 * document.getElementById("speed").value); }
+function start() {
+  snake = [{x: 10, y: 10}, {x: 9, y: 10}, {x: 8, y: 10}]; score = 0; scoreEl.textContent = 0; statusEl.textContent = "";
+  placeFood(); draw();
+  clearInterval(timer); timer = setInterval(tick, interval());
+}
+document.getElementById("start").addEventListener("click", start);
+document.getElementById("speed").addEventListener("input", () => {
+  if (timer) { clearInterval(timer); timer = setInterval(tick, interval()); }
+});
+snake = [{x: 10, y: 10}, {x: 9, y: 10}, {x: 8, y: 10}]; placeFood(); draw();
+</script>
+</body>
+</html>

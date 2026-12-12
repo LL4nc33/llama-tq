@@ -1,0 +1,108 @@
+#version 450
+
+// dst[m, n] = sum over k of a[m, k] * b[n, k], with the batch dimensions of a broadcast over those of dst.
+// A workgroup of 8 x 8 threads computes a 64 x 64 tile of dst, each thread 8 x 8 values (rows tx + 8 i, columns
+// ty + 8 j), so a value read from shared memory feeds eight products. a and b are read in tiles of 16 along k into
+// shared memory, along the dimension whose elements are adjacent (for b that is k when b is a transposed view, as the
+// gradient of a matrix product input is). A_TYPE is float, or float16_t for a dequantized weight. The sums are f32.
+
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_control_flow_attributes : require
+
+layout (push_constant) uniform parameter
+{
+    uint M; uint N; uint K;
+    uint ne02; uint ne03; uint ne2; uint ne3;
+    uint a_s1; uint a_s2; uint a_s3;
+    uint b_s0; uint b_s1; uint b_s2; uint b_s3;
+    uint d_s1; uint d_s2; uint d_s3;
+    uint a_off; uint b_off; uint d_off;
+} p;
+
+layout (binding = 0) readonly buffer A {A_TYPE data_a[];};
+layout (binding = 1) readonly buffer B {float data_b[];};
+layout (binding = 2) writeonly buffer D {float data_d[];};
+
+#define TS 8   // threads per side
+#define TM 64  // tile of dst along m and n
+#define TK 16  // tile along k
+#define R  8   // values per thread along m and n
+
+layout(local_size_x = TS, local_size_y = TS, local_size_z = 1) in;
+
+shared float sa[TK][TM];
+shared float sb[TK][TM];
+
+void main() {
+    const uint tx  = gl_LocalInvocationID.x;
+    const uint ty  = gl_LocalInvocationID.y;
+    const uint tid = ty * TS + tx;
+    const uint m0  = gl_WorkGroupID.x * TM;
+    const uint n0  = gl_WorkGroupID.y * TM;
+
+    const uint i23 = gl_WorkGroupID.z;
+    const uint i2 = i23 % p.ne2;
+    const uint i3 = i23 / p.ne2;
+    const uint a_i2 = i2 / (p.ne2 / p.ne02);
+    const uint a_i3 = i3 / (p.ne3 / p.ne03);
+
+    const uint a_base = p.a_off + a_i3*p.a_s3 + a_i2*p.a_s2;
+    const uint b_base = p.b_off + i3*p.b_s3 + i2*p.b_s2;
+
+    float acc[R][R];
+    [[unroll]] for (uint i = 0; i < R; ++i) {
+        [[unroll]] for (uint j = 0; j < R; ++j) {
+            acc[i][j] = 0.0f;
+        }
+    }
+
+    const uint NL = TK * TM / (TS * TS); // elements of a tile per thread
+    for (uint k0 = 0; k0 < p.K; k0 += TK) {
+        // adjacent threads on adjacent elements
+        [[unroll]] for (uint l = 0; l < NL; ++l) {
+            const uint e  = tid + l * TS * TS;
+            const uint mm = e % TM, kk = e / TM;
+            const uint k  = k0 + kk;
+            sa[kk][mm] = (k < p.K && m0 + mm < p.M) ? float(data_a[a_base + k*p.a_s1 + m0 + mm]) : 0.0f;
+        }
+        if (p.b_s0 == 1) {
+            [[unroll]] for (uint l = 0; l < NL; ++l) {
+                const uint e  = tid + l * TS * TS;
+                const uint nn = e % TM, kk = e / TM;
+                const uint k  = k0 + kk;
+                sb[kk][nn] = (k < p.K && n0 + nn < p.N) ? data_b[b_base + k*p.b_s1 + n0 + nn] : 0.0f;
+            }
+        } else {
+            [[unroll]] for (uint l = 0; l < NL; ++l) {
+                const uint e  = tid + l * TS * TS;
+                const uint kk = e % TK, nn = e / TK;
+                const uint k  = k0 + kk;
+                sb[kk][nn] = (k < p.K && n0 + nn < p.N) ? data_b[b_base + k*p.b_s1 + (n0 + nn)*p.b_s0] : 0.0f;
+            }
+        }
+        barrier();
+        [[unroll]] for (uint kk = 0; kk < TK; ++kk) {
+            float av[R], bv[R];
+            [[unroll]] for (uint i = 0; i < R; ++i) {
+                av[i] = sa[kk][tx + TS*i];
+                bv[i] = sb[kk][ty + TS*i];
+            }
+            [[unroll]] for (uint i = 0; i < R; ++i) {
+                [[unroll]] for (uint j = 0; j < R; ++j) {
+                    acc[i][j] = fma(av[i], bv[j], acc[i][j]);
+                }
+            }
+        }
+        barrier();
+    }
+
+    [[unroll]] for (uint j = 0; j < R; ++j) {
+        const uint n = n0 + ty + TS*j;
+        [[unroll]] for (uint i = 0; i < R; ++i) {
+            const uint m = m0 + tx + TS*i;
+            if (m < p.M && n < p.N) {
+                data_d[p.d_off + i3*p.d_s3 + i2*p.d_s2 + n*p.d_s1 + m] = acc[i][j];
+            }
+        }
+    }
+}

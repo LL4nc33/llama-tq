@@ -97,7 +97,8 @@ static __global__ void rms_norm_f32(const float * x,
                                     const uint3   add_nrows_packed     = make_uint3(0, 0, 0),
                                     const uint3   add_nchannels_packed = make_uint3(0, 0, 0),
                                     const uint3   add_nsamples_packed  = make_uint3(0, 0, 0),
-                                    const float   scale_out            = 1.0f) {
+                                    const float   scale_out            = 1.0f,
+                                    block_q8_1 *  q8                   = nullptr) {
     ggml_cuda_pdl_lc();
     const int nrows     = gridDim.x;
     const int nchannels = gridDim.y;
@@ -165,6 +166,44 @@ static __global__ void rms_norm_f32(const float * x,
                     r.x *= scale_out; r.y *= scale_out; r.z *= scale_out; r.w *= scale_out;
                 }
                 ((float4 *) dst)[i] = r;
+                xs[k] = r;
+            }
+        }
+        if (q8 != nullptr) {
+            // the q8_1 copy of the row for the mat-vecs that read it (see ggml_cuda_q8_reuse), quantized as quantize_q8_1
+            // does: a block of 32 values is held by 8 lanes; its absolute maximum and the integer sum of its values
+            // do not depend on the order of the reduction, so the copy is the one quantize_q8_1 writes
+            static_assert(block_size % 32 == 0, "q8_1 blocks must not cross warps");
+            block_q8_1 * q8_row = q8 + (size_t) row*(ncols/QK8_1);
+#pragma unroll
+            for (int k = 0; k < vpt; k++) {
+                const int    i     = tid + k*block_size;
+                const bool   valid = i < ncols4;
+                const float4 r     = valid ? xs[k] : make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+                float amax = fmaxf(fmaxf(fabsf(r.x), fabsf(r.y)), fmaxf(fabsf(r.z), fabsf(r.w)));
+#pragma unroll
+                for (int offset = 4; offset > 0; offset >>= 1) {
+                    amax = fmaxf(amax, __shfl_xor_sync(0xffffffff, amax, offset, 32));
+                }
+                const float d = amax / 127.0f;
+                const int8_t q0 = amax == 0.0f ? 0 : roundf(r.x / d);
+                const int8_t q1 = amax == 0.0f ? 0 : roundf(r.y / d);
+                const int8_t q2 = amax == 0.0f ? 0 : roundf(r.z / d);
+                const int8_t q3 = amax == 0.0f ? 0 : roundf(r.w / d);
+                int qsum = (int) q0 + (int) q1 + (int) q2 + (int) q3;
+#pragma unroll
+                for (int offset = 4; offset > 0; offset >>= 1) {
+                    qsum += __shfl_xor_sync(0xffffffff, qsum, offset, 32);
+                }
+                if (valid) {
+                    block_q8_1 & b = q8_row[i/8];
+                    char4 qv;
+                    qv.x = q0; qv.y = q1; qv.z = q2; qv.w = q3;
+                    ((char4 *) b.qs)[i % 8] = qv;
+                    if (i % 8 == 0) {
+                        b.ds = make_half2(d, d * (float) qsum);
+                    }
+                }
             }
         }
         return;
@@ -350,8 +389,9 @@ static bool rms_norm_aligned_16(const float * p, const int64_t s1, const int64_t
 
 // one launch for every rms_norm variant: rows as float4 kept in registers when they line up (upstream #29720),
 // otherwise the scalar loop with 256 or 1024 threads
+// returns whether the rows went through the vectorized kernel (only that one writes q8)
 template <bool do_multiply, bool do_add, bool do_scale>
-static void rms_norm_f32_launch(
+static bool rms_norm_f32_launch(
         const dim3 blocks_num, const float * x, float * dst, const int ncols,
         const int64_t stride_row, const int64_t stride_channel, const int64_t stride_sample, const float eps,
         const float * mul, const int64_t mul_stride_row, const int64_t mul_stride_channel, const int64_t mul_stride_sample,
@@ -360,7 +400,7 @@ static void rms_norm_f32_launch(
         const float * add, const int64_t add_stride_row, const int64_t add_stride_channel, const int64_t add_stride_sample,
         const uint32_t add_ncols, const uint3 add_ncols_packed, const uint3 add_nrows_packed,
         const uint3 add_nchannels_packed, const uint3 add_nsamples_packed,
-        const float scale_out, cudaStream_t stream) {
+        const float scale_out, cudaStream_t stream, block_q8_1 * q8 = nullptr) {
     // dst rows start at multiples of ncols, so only its base needs checking
     bool vec = ncols > 0 && ncols % 4 == 0 && ((uintptr_t) dst % 16) == 0 &&
                rms_norm_aligned_16(x, stride_row, stride_channel, stride_sample);
@@ -373,6 +413,10 @@ static void rms_norm_f32_launch(
               rms_norm_aligned_16(add, add_stride_row, add_stride_channel, add_stride_sample);
     }
 
+    if (!vec) {
+        q8 = nullptr;
+    }
+
 #define RMS_NORM_LAUNCH(BLOCK_SIZE, VPT, VEC)                                                                          \
     do {                                                                                                               \
         const dim3 block_dims(BLOCK_SIZE, 1, 1);                                                                       \
@@ -383,7 +427,7 @@ static void rms_norm_f32_launch(
             mul, mul_stride_row, mul_stride_channel, mul_stride_sample,                                                \
             mul_ncols_packed, mul_nrows_packed, mul_nchannels_packed, mul_nsamples_packed,                             \
             add, add_stride_row, add_stride_channel, add_stride_sample,                                                \
-            add_ncols_packed, add_nrows_packed, add_nchannels_packed, add_nsamples_packed, scale_out);                 \
+            add_ncols_packed, add_nrows_packed, add_nchannels_packed, add_nsamples_packed, scale_out, q8);             \
     } while (0)
 
     const int n4 = ncols / 4;
@@ -405,6 +449,7 @@ static void rms_norm_f32_launch(
         RMS_NORM_LAUNCH(1024, 1, false);
     }
 #undef RMS_NORM_LAUNCH
+    return vec;
 }
 
 static void rms_norm_f32_cuda(
@@ -428,7 +473,7 @@ static void rms_norm_scale_f32_cuda(
         nullptr, 0, 0, 0, 0, z, z, z, z, scale_out, stream);
 }
 
-static void rms_norm_mul_f32_cuda(const float *  x,
+static bool rms_norm_mul_f32_cuda(const float *  x,
                                   const float *  mul,
                                   const float *  add,
                                   float *        dst,
@@ -454,10 +499,11 @@ static void rms_norm_mul_f32_cuda(const float *  x,
                                   const uint32_t add_nchannels,
                                   const uint32_t add_nsamples,
                                   const float    eps,
-                                  cudaStream_t   stream) {
+                                  cudaStream_t   stream,
+                                  block_q8_1 *   q8 = nullptr) {
     if (mul == nullptr) {
         rms_norm_f32_cuda(x, dst, ncols, nrows, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, stream);
-        return;
+        return false;
     }
     const dim3  blocks_num(nrows, nchannels, nsamples);
     const uint3 z = make_uint3(0, 0, 0);
@@ -466,10 +512,10 @@ static void rms_norm_mul_f32_cuda(const float *  x,
     const uint3 mul_nchannels_packed = init_fastdiv_values(mul_nchannels);
     const uint3 mul_nsamples_packed  = init_fastdiv_values(mul_nsamples);
     if (add == nullptr) {
-        rms_norm_f32_launch<true, false, false>(blocks_num, x, dst, ncols, stride_row, stride_channel, stride_sample, eps,
+        return rms_norm_f32_launch<true, false, false>(blocks_num, x, dst, ncols, stride_row, stride_channel, stride_sample, eps,
             mul, mul_stride_row, mul_stride_channel, mul_stride_sample,
             mul_ncols, mul_ncols_packed, mul_nrows_packed, mul_nchannels_packed, mul_nsamples_packed,
-            nullptr, 0, 0, 0, 0, z, z, z, z, 1.0f, stream);
+            nullptr, 0, 0, 0, 0, z, z, z, z, 1.0f, stream, q8);
     } else {
         rms_norm_f32_launch<true, true, false>(blocks_num, x, dst, ncols, stride_row, stride_channel, stride_sample, eps,
             mul, mul_stride_row, mul_stride_channel, mul_stride_sample,
@@ -477,6 +523,7 @@ static void rms_norm_mul_f32_cuda(const float *  x,
             add, add_stride_row, add_stride_channel, add_stride_sample,
             add_ncols, init_fastdiv_values(add_ncols), init_fastdiv_values(add_nrows),
             init_fastdiv_values(add_nchannels), init_fastdiv_values(add_nsamples), 1.0f, stream);
+        return false;
     }
 }
 
@@ -600,7 +647,7 @@ void ggml_cuda_op_rms_norm_scale_fused(ggml_backend_cuda_context & ctx, ggml_ten
     rms_norm_scale_f32_cuda(src0_d, dst_d, ne00, ne01, ne02, ne03, s01, s02, s03, eps, scale_out, stream);
 }
 
-void ggml_cuda_op_rms_norm_fused(ggml_backend_cuda_context & ctx, ggml_tensor * dst, ggml_tensor * mul_tensor) {
+bool ggml_cuda_op_rms_norm_fused(ggml_backend_cuda_context & ctx, ggml_tensor * dst, ggml_tensor * mul_tensor, void * q8) {
     const ggml_tensor * rms_norm_src = (ggml_tensor *) dst->src[0];
     float eps = 0.0f;
 
@@ -650,14 +697,18 @@ void ggml_cuda_op_rms_norm_fused(ggml_backend_cuda_context & ctx, ggml_tensor * 
     const int mul_nchannels = mul_src->ne[2];
     const int mul_nsamples  = mul_src->ne[3];
 
-    rms_norm_mul_f32_cuda(src0_d, mul_d, nullptr, dst_d,
+    // q8 only for whole rows of whole q8_1 blocks without padding (the layout of quantize_q8_1 for these rows)
+    if (q8 != nullptr && (ne02 != 1 || ne03 != 1 || ne00 % MATRIX_ROW_PADDING != 0)) {
+        q8 = nullptr;
+    }
+    return rms_norm_mul_f32_cuda(src0_d, mul_d, nullptr, dst_d,
                           ne00, ne01, ne02, ne03,
                           /*s00*/ s01, s02, s03,
                           /*mul_s00*/ mul_s01, mul_s02, mul_s03,
                           mul_ncols, mul_nrows, mul_nchannels, mul_nsamples,
                           /*add_s00*/ 0, 0, 0,
                           0, 0, 0, 0,
-                          eps, stream);
+                          eps, stream, (block_q8_1 *) q8) && q8 != nullptr;
 }
 
 void ggml_cuda_op_rms_norm_fused_add(ggml_backend_cuda_context & ctx,

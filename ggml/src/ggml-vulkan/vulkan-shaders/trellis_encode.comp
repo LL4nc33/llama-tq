@@ -1,0 +1,269 @@
+#version 450
+
+// SET_ROWS into the 12-state-bit trellis types (vtq*_2s, ktq*_3s): ggml_trellis_encode_group of the CPU, one workgroup
+// per 128-sample block, with the same float operations in the same order so that both write identical blocks:
+//   ktq*_3s: the 4 largest |x| are stored in fp16 and zeroed (ggml_trellis_outliers_pick), the rest rotated (signs,
+//            128-point FWHT)
+//   norm (double sums in the order of a 32-lane warp), x / norm
+//   Viterbi over the 2^(12-K) butterflies of the shift register trellis: cost fma(x - code, x - code, m), ties keep
+//            the lowest predecessor / state; the backtrack keeps K bits per step and butterfly in shared memory
+//   scale: norm / norm of the decoded codes
+
+#extension GL_EXT_shader_explicit_arithmetic_types_float64 : require
+#extension GL_EXT_control_flow_attributes : require
+
+#include "types.glsl"
+#include "generic_binary_head.glsl"
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout (binding = 0) readonly buffer S {S_TYPE data_s[];};
+layout (binding = 1) readonly buffer C {B_TYPE data_i[];};
+layout (binding = 2) writeonly buffer Q {A_TYPE_W data_q[];};
+
+#if B_SIZE == 64
+#define DATA_I_SWIZZLE .x
+#else
+#define DATA_I_SWIZZLE
+#endif
+
+#define N   128u
+#define K   TQ_TRELLIS_K
+#define L   TQ_TRELLIS_L
+#define NE  (1u << K)
+#define NG  (1u << (L - K))
+#define WG  256u
+
+shared float xs[N];
+shared float mrow[2][NG];
+shared uint  bt[N * NG * K / 32u];
+shared float red_c[WG];
+shared uint  red_s[WG];
+shared uint  states[N + 1u];
+shared float sh_norm;
+
+float code(uint t) {
+    precise const float c = tq_trellis_table[TQ_TRELLIS_TABLE_OFFSET / 4 + t] * float(TQ_TRELLIS_SCALE);
+    return c;
+}
+
+// sum of v(j)^2, j < 128, in the order of trellis_warp_order_sum (CPU) / a CUDA warp
+#define WARP_ORDER_SUM_SQ(EXPR, OUT) {                                                            \
+    double s_[32];                                                                                \
+    for (uint l_ = 0; l_ < 32u; ++l_) {                                                           \
+        s_[l_] = 0.0lf;                                                                           \
+        for (uint j = l_; j < N; j += 32u) {                                                      \
+            const double v_ = double(EXPR);                                                       \
+            s_[l_] += v_ * v_;                                                                    \
+        }                                                                                         \
+    }                                                                                             \
+    for (uint off_ = 16u; off_ > 0u; off_ >>= 1) {                                                \
+        double t_[32];                                                                            \
+        for (uint l_ = 0; l_ < 32u; ++l_) {                                                       \
+            t_[l_] = s_[l_] + s_[l_ ^ off_];                                                      \
+        }                                                                                         \
+        for (uint l_ = 0; l_ < 32u; ++l_) {                                                       \
+            s_[l_] = t_[l_];                                                                      \
+        }                                                                                         \
+    }                                                                                             \
+    OUT = float(sqrt(s_[0]));                                                                     \
+}
+
+void main() {
+    const uint tid = gl_LocalInvocationID.x;
+    const uint idx = (gl_WorkGroupID.z * 262144 + gl_WorkGroupID.y * 512 + gl_WorkGroupID.x) * N;
+    if (idx >= p.ne) {
+        return;
+    }
+
+    uint i00, i01, i02, i03;
+    get_indices(idx, i00, i01, i02, i03);
+    const uint i12 = fastmod(i03, p.ne12);
+    const uint i11 = fastmod(i02, p.ne11);
+    const uint i1 = data_i[src1_idx(i01, i11, i12, 0) + get_boffset()] DATA_I_SWIZZLE;
+    const uint src = src0_idx(i00, i01, i02, i03) + get_aoffset();
+    const uint dst = dst_idx(i00 / N, i1, i02, i03) + get_doffset();
+
+    if (tid < N) {
+        xs[tid] = float(data_s[src + tid]);
+    }
+    for (uint w = tid; w < N * NG * K / 32u; w += WG) {
+        bt[w] = 0u;
+    }
+    barrier();
+
+#if TQ_TRELLIS_NOUT > 0
+    // ggml_trellis_outliers_pick: the 4 largest |x| (earlier position first among equal), stored in position order
+    if (tid == 0) {
+        float top_mag[4] = float[4](-1.0, -1.0, -1.0, -1.0);
+        int   top_pos[4] = int[4](-1, -1, -1, -1);
+        for (uint i = 0; i < N; ++i) {
+            const float m = abs(xs[i]);
+            if (m > top_mag[3]) {
+                int ins = 3;
+                while (ins > 0 && m > top_mag[ins - 1]) {
+                    top_mag[ins] = top_mag[ins - 1];
+                    top_pos[ins] = top_pos[ins - 1];
+                    ins--;
+                }
+                top_mag[ins] = m;
+                top_pos[ins] = int(i);
+            }
+        }
+        for (int a = 1; a < 4; ++a) {
+            const int key = top_pos[a];
+            int b = a - 1;
+            while (b >= 0 && top_pos[b] > key) {
+                top_pos[b + 1] = top_pos[b];
+                b--;
+            }
+            top_pos[b + 1] = key;
+        }
+        for (uint k = 0; k < 4u; ++k) {
+            data_q[dst].outlier_val[k] = uint16_t(tq_f32_to_f16_rne(xs[top_pos[k]]));
+        }
+        data_q[dst].outlier_pos[0] = uint16_t(uint(top_pos[0]) | (uint(top_pos[1]) << 8));
+        data_q[dst].outlier_pos[1] = uint16_t(uint(top_pos[2]) | (uint(top_pos[3]) << 8));
+        for (uint k = 0; k < 4u; ++k) {
+            xs[top_pos[k]] = 0.0;
+        }
+    }
+    barrier();
+#endif
+
+#if defined(TQ_TRELLIS_ROT)
+    // kktq_rht_forward_sb over the block: signs, then the butterflies of kktq_fwht, then the scale
+    {
+        float v = 0.0;
+        if (tid < N) {
+            v = ((TQ_KTQ_SIGNS128[tid / 32u] >> (tid % 32u)) & 1u) != 0u ? xs[tid] : -xs[tid];
+        }
+        for (uint len = 1; len < N; len <<= 1) {
+            barrier();
+            if (tid < N) {
+                xs[tid] = v;
+            }
+            barrier();
+            if (tid < N) {
+                v = (tid & len) == 0u ? xs[tid] + xs[tid + len] : xs[tid - len] - xs[tid];
+            }
+        }
+        barrier();
+        if (tid < N) {
+            precise const float r = v * float(TQ_TRELLIS_SCALE);
+            xs[tid] = r;
+        }
+        barrier();
+    }
+#endif
+
+    if (tid == 0) {
+        float norm;
+        WARP_ORDER_SUM_SQ(xs[j], norm)
+        sh_norm = norm;
+    }
+    barrier();
+    const float norm = sh_norm;
+    if (norm <= 1e-30) {
+        if (tid == 0) {
+            data_q[dst].d = uint16_t(0);
+            data_q[dst].start_state = uint16_t(0);
+        }
+        for (uint w = tid; w < N * K / 16u; w += WG) {
+            data_q[dst].qs[w] = uint16_t(0);
+        }
+        return;
+    }
+    const float inv = tq_div_rn(1.0, norm);
+    barrier();
+    if (tid < N) {
+        precise const float xn = xs[tid] * inv;
+        xs[tid] = xn;
+    }
+    for (uint g = tid; g < NG; g += WG) {
+        mrow[0][g] = 0.0;
+    }
+    barrier();
+
+    // forward DP
+    float    best   = 3.402823466e+38;
+    uint     best_s = 0u;
+    for (uint step = 1u; step <= N; ++step) {
+        const float xi = xs[step - 1u];
+        const uint cur = (step - 1u) & 1u;
+        for (uint g = tid; g < NG; g += WG) {
+            float gbest = 3.402823466e+38;
+            uint  gbest_e = 0u;
+            [[unroll]] for (uint e = 0; e < NE; ++e) {
+                precise const float diff = xi - code((g << K) | e);
+                precise const float c = fma(diff, diff, mrow[cur][((g << K) & (NG - 1u)) + e]);
+                if (c < gbest) {
+                    gbest = c;
+                    gbest_e = e;
+                }
+            }
+            if (step < N) {
+                mrow[cur ^ 1u][g] = gbest;
+                const uint bit = (step * NG + g) * K;
+                atomicOr(bt[bit / 32u], gbest_e << (bit % 32u));
+                if (bit % 32u + K > 32u) {
+                    atomicOr(bt[bit / 32u + 1u], gbest_e >> (32u - bit % 32u));
+                }
+            } else {
+                const uint s = (g << K) | gbest_e;
+                if (gbest < best || (gbest == best && s < best_s)) {
+                    best = gbest;
+                    best_s = s;
+                }
+            }
+        }
+        barrier();
+    }
+
+    // cheapest final state, the lowest among equal costs
+    red_c[tid] = best;
+    red_s[tid] = best_s;
+    barrier();
+    if (tid == 0) {
+        float b = red_c[0];
+        uint  bs = red_s[0];
+        for (uint t = 1; t < WG; ++t) {
+            if (red_c[t] < b || (red_c[t] == b && red_s[t] < bs)) {
+                b = red_c[t];
+                bs = red_s[t];
+            }
+        }
+        // backtrack: the predecessor of state st is (g << K) | e with g the low L-K bits of st
+        uint st = bs;
+        states[N] = st;
+        for (int step = int(N) - 1; step >= 0; --step) {
+            const uint g = st & (NG - 1u);
+            const uint bit = (uint(step) * NG + g) * K;
+            uint e = bt[bit / 32u] >> (bit % 32u);
+            if (bit % 32u + K > 32u) {
+                e |= bt[bit / 32u + 1u] << (32u - bit % 32u);
+            }
+            st = (g << K) | (e & (NE - 1u));
+            states[step] = st;
+        }
+        data_q[dst].start_state = uint16_t(states[0]);
+
+        // scale so that the decoded block keeps the norm of the input
+        float recon;
+        WARP_ORDER_SUM_SQ(code(states[j + 1u]), recon)
+        const float d = recon > 1e-30 ? tq_div_rn(norm, recon) : norm;
+        data_q[dst].d = uint16_t(tq_f32_to_f16_rne(d));
+    }
+    barrier();
+
+    // emitted bits: K bits of sample i are the top K bits of state i + 1, at bit K*i of qs
+    for (uint w = tid; w < N * K / 16u; w += WG) {
+        uint word = 0u;
+        for (uint i = (16u * w) / K; i < N && K * i < 16u * w + 16u; ++i) {
+            const uint bits = (states[i + 1u] >> (L - K)) & (NE - 1u);
+            const int sh = int(K * i) - int(16u * w);
+            word |= sh >= 0 ? bits << uint(sh) : bits >> uint(-sh);
+        }
+        data_q[dst].qs[w] = uint16_t(word & 0xFFFFu);
+    }
+}

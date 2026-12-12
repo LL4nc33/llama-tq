@@ -1,0 +1,262 @@
+#version 450
+
+// Flash attention backward (GGML_OP_FLASH_ATTN_BACK), the math of the CPU reference and of the CUDA kernels:
+//   p_ij = exp(s_ij - L_i), D_i = dO_i . O_i, ds_ij = p_ij (dO_i . v_j - D_i) ds/dqk
+//   dQ_i = sum_j ds_ij k_j, dK_j = sum_i ds_ij q_i, dV_j = sum_i p_ij dO_i, dSink_h = -sum_i p_i,sink D_i
+// One subgroup per row and three passes without atomics:
+//   MODE_ROWS  (one query row each): L, D and dQ, and the row's share of dSinks into the scratch
+//   MODE_KEYS  (one key row each):   dK and dV
+//   MODE_SINKS (one head each):      dSinks, the sum of the shares of its rows
+
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+layout(constant_id = 0) const uint SG = 32; // subgroup size = workgroup size
+layout(constant_id = 1) const uint CH = 18; // head sizes up to SG * CH
+
+layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform parameter {
+    uint DK; uint DV; uint N; uint KV; uint HQ; uint HK; uint SEQ; uint SEQK;
+    uint q1; uint q2; uint q3; uint k1; uint k2; uint k3; uint v1; uint v2; uint v3; uint m1; uint m2; uint m3;
+    uint mne;                        // mask ne[2] | mask ne[3] << 14 | has mask << 28 | has sinks << 29
+    uint offs_k; uint offs_v; uint offs_s;
+    uint q_off; uint k_off; uint v_off;
+    float scale_qk; float scale; float softcap; float max_bias;
+} p;
+
+layout(binding = 0) readonly buffer Q     { float     data_q[];     };
+layout(binding = 1) readonly buffer K     { KV_TYPE   data_k[];     };
+layout(binding = 2) readonly buffer V     { KV_TYPE   data_v[];     };
+layout(binding = 3) readonly buffer M     { float16_t data_m[];     };
+layout(binding = 4) readonly buffer Sinks { float     data_sinks[]; };
+layout(binding = 5) readonly buffer O     { float     data_o[];     };
+layout(binding = 6) readonly buffer Dg    { float     data_d[];     };
+layout(binding = 7)          buffer Dst   { float     data_dst[];   };
+layout(binding = 8)          buffer Scr   { float     data_scr[];   }; // L, D and the dSinks share of every query row
+
+const float NEG_INF = uintBitsToFloat(0xFF800000u);
+
+bool has_mask()  { return ((p.mne >> 28) & 1u) != 0; }
+bool has_sinks() { return ((p.mne >> 29) & 1u) != 0; }
+
+float slope(uint h) {
+    if (p.max_bias <= 0.0) {
+        return 1.0;
+    }
+    const uint nhl2 = 1u << uint(floor(log2(float(p.HQ))));
+    const float m0 = exp2(-p.max_bias / float(nhl2));
+    const float m1 = exp2(-(p.max_bias / 2.0) / float(nhl2));
+    return h < nhl2 ? pow(m0, float(h + 1)) : pow(m1, float(2 * (h - nhl2) + 1));
+}
+
+float mask_value(uint iq1, uint iq2, uint iq3, uint j, float sl) {
+    if (!has_mask()) {
+        return 0.0;
+    }
+    const uint mne2 = p.mne & 0x3FFFu, mne3 = (p.mne >> 14) & 0x3FFFu;
+    return sl * float(data_m[iq1 * p.m1 + (iq2 % mne2) * p.m2 + (iq3 % mne3) * p.m3 + j]);
+}
+
+// score of the query in qreg against key row kb (lane-strided); t is the tanh for the softcap derivative
+float score(const float qreg[CH], uint kb, float mv, out float t) {
+    const uint lane = gl_SubgroupInvocationID;
+    float dot = 0.0;
+    [[unroll]] for (uint c = 0; c < CH; c++) {
+        const uint e = lane + c * SG;
+        if (e < p.DK) {
+            dot += qreg[c] * float(data_k[kb + e]);
+        }
+    }
+    dot = subgroupAdd(dot) * p.scale_qk;
+    t = 0.0;
+    if (p.softcap != 0.0) {
+        t = tanh(dot);
+        dot = p.softcap * t;
+    }
+    return dot + mv;
+}
+
+uint row_index() {
+    return gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
+}
+
+void main() {
+    const uint lane = gl_SubgroupInvocationID;
+    const uint rk2 = p.HQ / p.HK, rk3 = p.SEQ / p.SEQK;
+    const uint n_rows = p.N * p.HQ * p.SEQ;
+    // d and o have the layout of the forward output [DV, HQ, N, SEQ]
+    const uint o1 = p.DV, o2 = p.DV * p.HQ, o3 = p.DV * p.HQ * p.N;
+
+#if defined(MODE_ROWS)
+    const uint r = row_index();
+    if (r >= n_rows) {
+        return;
+    }
+    const uint iq1 = r % p.N, iq2 = (r / p.N) % p.HQ, iq3 = r / (p.N * p.HQ);
+    const uint ik2 = iq2 / rk2, ik3 = iq3 / rk3;
+    const uint qb = p.q_off + iq1 * p.q1 + iq2 * p.q2 + iq3 * p.q3;
+    const uint ob = iq2 * o1 + iq1 * o2 + iq3 * o3;
+    const float sl = slope(iq2);
+    const float sink = has_sinks() ? data_sinks[iq2] : NEG_INF;
+
+    float qreg[CH], dreg[CH], dqreg[CH];
+    float Dp = 0.0;
+    [[unroll]] for (uint c = 0; c < CH; c++) {
+        const uint e = lane + c * SG;
+        qreg[c]  = e < p.DK ? data_q[qb + e] : 0.0;
+        dreg[c]  = e < p.DV ? data_d[ob + e] : 0.0;
+        dqreg[c] = 0.0;
+        Dp += e < p.DV ? dreg[c] * data_o[ob + e] : 0.0;
+    }
+    const float D = subgroupAdd(Dp);
+
+    // logsumexp of the scores (online)
+    float Mx = sink, S = has_sinks() ? 1.0 : 0.0;
+    for (uint j = 0; j < p.KV; j++) {
+        const float mv = mask_value(iq1, iq2, iq3, j, sl);
+        if (mv == NEG_INF) {
+            continue;
+        }
+        float t;
+        const float s = score(qreg, p.k_off + j * p.k1 + ik2 * p.k2 + ik3 * p.k3, mv, t);
+        if (s > Mx) {
+            S = S * exp(Mx - s) + 1.0;
+            Mx = s;
+        } else {
+            S += exp(s - Mx);
+        }
+    }
+    const float L = Mx == NEG_INF ? NEG_INF : Mx + log(S);
+
+    if (L != NEG_INF) {
+        for (uint j = 0; j < p.KV; j++) {
+            const float mv = mask_value(iq1, iq2, iq3, j, sl);
+            if (mv == NEG_INF) {
+                continue;
+            }
+            const uint kb = p.k_off + j * p.k1 + ik2 * p.k2 + ik3 * p.k3;
+            const uint vb = p.v_off + j * p.v1 + ik2 * p.v2 + ik3 * p.v3;
+            float t;
+            const float pr = exp(score(qreg, kb, mv, t) - L);
+            float dp = 0.0;
+            [[unroll]] for (uint c = 0; c < CH; c++) {
+                const uint e = lane + c * SG;
+                if (e < p.DV) {
+                    dp += dreg[c] * float(data_v[vb + e]);
+                }
+            }
+            dp = subgroupAdd(dp);
+            float g = pr * (dp - D) * p.scale;
+            if (p.softcap != 0.0) {
+                g *= 1.0 - t * t;
+            }
+            [[unroll]] for (uint c = 0; c < CH; c++) {
+                const uint e = lane + c * SG;
+                if (e < p.DK) {
+                    dqreg[c] += g * float(data_k[kb + e]);
+                }
+            }
+        }
+    }
+
+    const uint dqb = ((iq3 * p.HQ + iq2) * p.N + iq1) * p.DK;
+    [[unroll]] for (uint c = 0; c < CH; c++) {
+        const uint e = lane + c * SG;
+        if (e < p.DK) {
+            data_dst[dqb + e] = dqreg[c];
+        }
+    }
+    if (lane == 0) {
+        data_scr[r] = L;
+        data_scr[n_rows + r] = D;
+        data_scr[2 * n_rows + r] = has_sinks() && L != NEG_INF ? -exp(sink - L) * D : 0.0;
+    }
+#elif defined(MODE_KEYS)
+    const uint r = row_index();
+    if (r >= p.KV * p.HK * p.SEQK) {
+        return;
+    }
+    const uint j = r % p.KV, ik2 = (r / p.KV) % p.HK, ik3 = r / (p.KV * p.HK);
+    const uint kb = p.k_off + j * p.k1 + ik2 * p.k2 + ik3 * p.k3;
+    const uint vb = p.v_off + j * p.v1 + ik2 * p.v2 + ik3 * p.v3;
+
+    float vreg[CH], dkreg[CH], dvreg[CH];
+    [[unroll]] for (uint c = 0; c < CH; c++) {
+        const uint e = lane + c * SG;
+        vreg[c]  = e < p.DV ? float(data_v[vb + e]) : 0.0;
+        dkreg[c] = 0.0;
+        dvreg[c] = 0.0;
+    }
+    for (uint iq3 = ik3 * rk3; iq3 < (ik3 + 1) * rk3; iq3++) {
+        for (uint iq2 = ik2 * rk2; iq2 < (ik2 + 1) * rk2; iq2++) {
+            const float sl = slope(iq2);
+            for (uint iq1 = 0; iq1 < p.N; iq1++) {
+                const uint row = (iq3 * p.HQ + iq2) * p.N + iq1;
+                const float L = data_scr[row];
+                if (L == NEG_INF) {
+                    continue;
+                }
+                const float mv = mask_value(iq1, iq2, iq3, j, sl);
+                if (mv == NEG_INF) {
+                    continue;
+                }
+                const uint qb = p.q_off + iq1 * p.q1 + iq2 * p.q2 + iq3 * p.q3;
+                const uint ob = iq2 * o1 + iq1 * o2 + iq3 * o3;
+                float qreg[CH];
+                [[unroll]] for (uint c = 0; c < CH; c++) {
+                    const uint e = lane + c * SG;
+                    qreg[c] = e < p.DK ? data_q[qb + e] : 0.0;
+                }
+                float t;
+                const float pr = exp(score(qreg, kb, mv, t) - L);
+                float dp = 0.0;
+                [[unroll]] for (uint c = 0; c < CH; c++) {
+                    const uint e = lane + c * SG;
+                    if (e < p.DV) {
+                        dp += data_d[ob + e] * vreg[c];
+                    }
+                }
+                dp = subgroupAdd(dp);
+                float g = pr * (dp - data_scr[n_rows + row]) * p.scale;
+                if (p.softcap != 0.0) {
+                    g *= 1.0 - t * t;
+                }
+                [[unroll]] for (uint c = 0; c < CH; c++) {
+                    const uint e = lane + c * SG;
+                    if (e < p.DK) {
+                        dkreg[c] += g * qreg[c];
+                    }
+                    if (e < p.DV) {
+                        dvreg[c] += pr * data_d[ob + e];
+                    }
+                }
+            }
+        }
+    }
+    const uint kr = (ik3 * p.HK + ik2) * p.KV + j;
+    [[unroll]] for (uint c = 0; c < CH; c++) {
+        const uint e = lane + c * SG;
+        if (e < p.DK) {
+            data_dst[p.offs_k + kr * p.DK + e] = dkreg[c];
+        }
+        if (e < p.DV) {
+            data_dst[p.offs_v + kr * p.DV + e] = dvreg[c];
+        }
+    }
+#else // MODE_SINKS
+    const uint h = gl_WorkGroupID.x;
+    float s = 0.0;
+    for (uint iq3 = 0; iq3 < p.SEQ; iq3++) {
+        for (uint iq1 = lane; iq1 < p.N; iq1 += SG) {
+            s += data_scr[2 * n_rows + (iq3 * p.HQ + h) * p.N + iq1];
+        }
+    }
+    s = subgroupAdd(s);
+    if (lane == 0) {
+        data_dst[p.offs_s + h] = s;
+    }
+#endif
+}

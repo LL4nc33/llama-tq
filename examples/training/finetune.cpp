@@ -5,6 +5,7 @@
 #include "llama.h"
 #include "lora-training.h"
 
+#include <cctype>
 #include <cinttypes>
 #include <clocale>
 #include <cmath>
@@ -184,6 +185,8 @@ static void finetune_epoch_callback_with_checkpoint(
 
 // Training data as JSONL, one example per line:
 //   {"messages": [{"role": "system"|"user"|"assistant", "content": "..."}, ...]}  chat; only the assistant turns are trained
+//     the messages and an optional "tools" list are read like an OpenAI-compatible request to the server: assistant turns
+//     may carry "tool_calls" and "reasoning_content", tool results are "tool" turns; all of it goes through the template
 //   {"text": "..."}                                                               plain text; every token is trained
 // A chat is rendered with the model's chat template. Each assistant turn is the difference between the conversation
 // up to it with the generation prompt and the conversation including it (compared as tokens of whole strings), so the
@@ -191,8 +194,10 @@ static void finetune_epoch_callback_with_checkpoint(
 // assistant turn differently (Qwen3: with an empty <think> block); an earlier turn then ends at its first
 // end-of-generation token in the whole conversation. Examples where neither works are skipped.
 // window > 0: pack the examples into windows of that many tokens; an example that does not fit into the rest of the
-// current window starts the next one (the rest is padding without a label), so that no example is cut and every
-// example sees only itself. Examples longer than a window still span windows.
+// current window starts the next one (the rest is padding without a label), so that no example is cut. A window is one
+// sequence: an example attends to the examples before it in the same window. An example longer than a window starts a
+// window of its own; every further window of it begins with the example's prompt and the tokens just before its new
+// part, both untrained, so that each trained token still sees the prompt it answers (a warning names such examples).
 static bool finetune_load_jsonl(llama_context * ctx, const std::string & path, const common_params & params,
         int64_t window, std::vector<llama_token> & tokens, std::vector<uint8_t> & train) {
     const std::string & chat_template = params.chat_template;
@@ -217,18 +222,52 @@ static bool finetune_load_jsonl(llama_context * ctx, const std::string & path, c
 
     const llama_token pad = llama_vocab_eos(vocab) != LLAMA_TOKEN_NULL ? llama_vocab_eos(vocab) : llama_vocab_bos(vocab);
     int64_t n_padding = 0;
-    auto append = [&](const std::vector<llama_token> & t, const std::vector<uint8_t> & m) {
-        const int64_t used = window > 0 ? (int64_t) tokens.size() % window : 0;
-        if (used > 0 && used + (int64_t) t.size() > window && (int64_t) t.size() <= window) {
+    int64_t n_long    = 0; // examples longer than a window
+    size_t  n_longest = 0;
+    auto pad_to_window = [&]() {
+        const int64_t used = (int64_t) tokens.size() % window;
+        if (used > 0) {
             tokens.insert(tokens.end(), window - used, pad);
             train.insert(train.end(), window - used, 0);
             n_padding += window - used;
+        }
+    };
+    auto append = [&](const std::vector<llama_token> & t, const std::vector<uint8_t> & m) {
+        const int64_t n = (int64_t) t.size();
+        n_longest = std::max(n_longest, t.size());
+        if (window > 0 && n > window) {
+            n_long++;
+            pad_to_window();
+            // the prompt: the untrained tokens before the first trained one, at most half a window
+            int64_t n_prompt = 0;
+            while (n_prompt < n && !m[n_prompt] && n_prompt < window/2) {
+                n_prompt++;
+            }
+            const int64_t n_keep = window/4; // untrained tokens kept just before the new part of each further window
+            tokens.insert(tokens.end(), t.begin(), t.begin() + window);
+            train.insert(train.end(), m.begin(), m.begin() + window);
+            for (int64_t pos = window; pos < n; ) {
+                const int64_t n_new = std::min(window - n_prompt - n_keep, n - pos);
+                tokens.insert(tokens.end(), t.begin(), t.begin() + n_prompt);
+                train.insert(train.end(), n_prompt, 0);
+                tokens.insert(tokens.end(), t.begin() + pos - n_keep, t.begin() + pos);
+                train.insert(train.end(), n_keep, 0);
+                tokens.insert(tokens.end(), t.begin() + pos, t.begin() + pos + n_new);
+                train.insert(train.end(), m.begin() + pos, m.begin() + pos + n_new);
+                pos += n_new;
+                pad_to_window();
+            }
+            return;
+        }
+        if (window > 0 && (int64_t) tokens.size() % window + n > window) {
+            pad_to_window();
         }
         tokens.insert(tokens.end(), t.begin(), t.end());
         train.insert(train.end(), m.begin(), m.end());
     };
 
     int64_t n_chat = 0, n_text = 0, n_skipped = 0, n_lines = 0;
+    int64_t n_lost_tools = 0, n_lost_reasoning = 0, n_reasoning_off = 0, n_empty_think = 0, n_apart = 0;
     std::string line;
     while (std::getline(file, line)) {
         ++n_lines;
@@ -259,28 +298,28 @@ static bool finetune_load_jsonl(llama_context * ctx, const std::string & path, c
                 return false;
             }
 
-            std::vector<common_chat_msg> msgs;
-            for (const auto & m : j.at("messages")) {
-                common_chat_msg msg;
-                msg.role    = m.at("role").get<std::string>();
-                // content as a string, null (e.g. a turn with only tool calls) or a list of parts {"type": "text", "text": ...}
-                const auto & c = m.at("content");
-                if (c.is_string()) {
-                    msg.content = c.get<std::string>();
-                } else if (c.is_array()) {
-                    for (const auto & part : c) {
-                        if (part.value("type", std::string("text")) == "text") {
-                            msg.content += part.at("text").get<std::string>();
-                        }
+            // the server's parsers: content as a string, null or a list of parts, tool calls, reasoning, tool turns
+            std::vector<common_chat_msg>        msgs  = common_chat_msgs_parse_oaicompat(j.at("messages"));
+            const std::vector<common_chat_tool> tools = j.contains("tools") ?
+                common_chat_tools_parse_oaicompat(j.at("tools")) : std::vector<common_chat_tool>();
+            // with --reasoning off the server's model writes no reasoning, so none is rendered or trained
+            if (params.enable_reasoning == 0) {
+                for (auto & m : msgs) {
+                    if (m.role == "assistant" && !m.reasoning_content.empty()) {
+                        m.reasoning_content.clear();
+                        ++n_reasoning_off;
                     }
-                } else if (!c.is_null()) {
-                    throw std::runtime_error("\"content\" is neither a string, a list of parts nor null");
                 }
-                msgs.push_back(std::move(msg));
+            }
+            bool parallel = j.value("parallel_tool_calls", false);
+            for (const auto & m : msgs) {
+                parallel |= m.tool_calls.size() > 1;
             }
             auto render = [&](size_t n, bool add_generation_prompt) {
                 common_chat_templates_inputs inputs;
                 inputs.messages.assign(msgs.begin(), msgs.begin() + n);
+                inputs.tools               = tools;
+                inputs.parallel_tool_calls = parallel;
                 inputs.add_generation_prompt = add_generation_prompt;
                 inputs.use_jinja             = true;
                 // render as the server does with the same --reasoning, so the prompts match at inference
@@ -289,11 +328,14 @@ static bool finetune_load_jsonl(llama_context * ctx, const std::string & path, c
                 return common_chat_templates_apply(tmpls.get(), inputs).prompt;
             };
 
-            // each assistant turn i is placed in the tokenization of the whole conversation: it starts where the prompt
-            // render(i, generation prompt) stops agreeing with it and ends at its first end-of-generation token, or else
-            // where render(i + 1) ends, if that is a prefix of the conversation. The last assistant turn is trained after the
-            // prompt exactly as the server renders it: some templates put a block in front of the answer only in the
-            // generation prompt (Gemma 4 with reasoning off: an empty thought channel) and not in the rendered history.
+            // each assistant turn i is trained as the server would have generated it: after the prompt render(i, generation
+            // prompt), as it appears in render(i + 1), where it is the last message. It starts where the prompt stops agreeing
+            // with render(i + 1) and ends at its first end-of-generation token. When the whole conversation renders the turn
+            // and everything before it the same way, the turn is trained in place there; otherwise (a template that renders
+            // earlier turns differently once later messages follow, e.g. reasoning kept only after the last user message)
+            // it is trained on its own, after its prompt. The last turn is trained after the prompt exactly as the server
+            // renders it: some templates put a block in front of the answer only in the generation prompt (Gemma 4 with
+            // reasoning off: an empty thought channel) and not in the rendered history.
             std::vector<llama_token> conv = tokenize(render(msgs.size(), false));
             size_t last_assistant = msgs.size();
             for (size_t i = 0; i < msgs.size(); ++i) {
@@ -302,6 +344,7 @@ static bool finetune_load_jsonl(llama_context * ctx, const std::string & path, c
                 }
             }
             std::vector<uint8_t> conv_train(conv.size(), 0);
+            std::vector<std::pair<std::vector<llama_token>, std::vector<uint8_t>>> apart; // turns trained on their own
             bool ok      = true;
             bool trained = false;
             for (size_t i = 0; i < msgs.size() && ok; ++i) {
@@ -311,13 +354,14 @@ static bool finetune_load_jsonl(llama_context * ctx, const std::string & path, c
                 const std::vector<llama_token> prompt = tokenize(render(i, true));
                 const std::vector<llama_token> full   = tokenize(render(i + 1, false));
                 size_t start = 0;
-                while (start < prompt.size() && start < conv.size() && prompt[start] == conv[start]) {
+                while (start < prompt.size() && start < full.size() && prompt[start] == full[start]) {
                     ++start;
                 }
+                const size_t start_prompt = start; // where the generation prompt and the rendered turn part
                 // what follows the end-of-generation token (e.g. a newline) is never generated, so it is not trained
-                size_t end = full.size() <= conv.size() && std::equal(full.begin(), full.end(), conv.begin()) ? full.size() : 0;
-                for (size_t k = start; k < conv.size() && (end == 0 || k < end); ++k) {
-                    if (llama_vocab_is_eog(vocab, conv[k])) {
+                size_t end = full.size();
+                for (size_t k = start; k < full.size(); ++k) {
+                    if (llama_vocab_is_eog(vocab, full[k])) {
                         end = k + 1;
                         break;
                     }
@@ -326,11 +370,70 @@ static bool finetune_load_jsonl(llama_context * ctx, const std::string & path, c
                     ok = false;
                     break;
                 }
-                std::fill(conv_train.begin() + start, conv_train.begin() + end, 1);
+                const bool in_conv = end <= conv.size() && std::equal(full.begin(), full.begin() + end, conv.begin());
+                // some templates put an empty reasoning block in front of the last answer that the generation prompt
+                // does not have (Qwen3 instruct models with a hybrid template): with reasoning off the model answers
+                // right after the prompt, so the block is left out of the sequence instead of being trained
+                bool empty_think = false;
+                if (params.enable_reasoning == 0 && msgs[i].reasoning_content.empty() && (i == last_assistant || !in_conv)) {
+                    std::string acc;
+                    for (size_t k = start; k < end && k < start + 8; ++k) {
+                        for (char c : common_token_to_piece(ctx, full[k])) {
+                            if (!isspace((unsigned char) c)) {
+                                acc += c;
+                            }
+                        }
+                        if (acc == "<think></think>") {
+                            size_t s = k + 1;
+                            while (s < end && common_token_to_piece(ctx, full[s]).find_first_not_of(" \t\n\r") == std::string::npos) {
+                                ++s;
+                            }
+                            if (s < end) {
+                                start       = s;
+                                empty_think = true;
+                                ++n_empty_think;
+                            }
+                            break;
+                        }
+                        if (acc.size() > 16) {
+                            break;
+                        }
+                    }
+                }
+                // what the turn holds has to be in the trained span: a template that does not render tool calls or a
+                // reasoning block would otherwise train an empty or shortened answer without any notice
+                const std::string span = common_detokenize(ctx,
+                    std::vector<llama_token>(full.begin() + start, full.begin() + end), true);
+                bool tools_rendered = true;
+                for (const auto & tc : msgs[i].tool_calls) {
+                    tools_rendered = tools_rendered && span.find(tc.name) != std::string::npos;
+                }
+                if (!tools_rendered) {
+                    ++n_lost_tools;
+                    ok = false;
+                    break;
+                }
+                if (!msgs[i].reasoning_content.empty()) {
+                    // a piece of its first line; whitespace may differ after tokenizing
+                    const std::string & rc = msgs[i].reasoning_content;
+                    const size_t b = rc.find_first_not_of(" \t\n");
+                    const std::string piece = b == std::string::npos ? "" : rc.substr(b, std::min<size_t>(24, rc.find('\n', b) - b));
+                    n_lost_reasoning += !piece.empty() && span.find(piece) == std::string::npos;
+                }
                 trained = true;
-                if (i == last_assistant && start < prompt.size()) {
+                if (!in_conv) {
                     std::vector<llama_token> seq(prompt);
-                    std::vector<uint8_t>     seq_train(conv_train.begin(), conv_train.begin() + start);
+                    std::vector<uint8_t>     seq_train(prompt.size(), 0);
+                    seq.insert(seq.end(), full.begin() + start, full.begin() + end);
+                    seq_train.resize(seq.size(), 1);
+                    apart.emplace_back(std::move(seq), std::move(seq_train));
+                    ++n_apart;
+                    continue;
+                }
+                std::fill(conv_train.begin() + start, conv_train.begin() + end, 1);
+                if (i == last_assistant && (start_prompt < prompt.size() || empty_think)) {
+                    std::vector<llama_token> seq(prompt);
+                    std::vector<uint8_t>     seq_train(conv_train.begin(), conv_train.begin() + std::min(start_prompt, prompt.size()));
                     seq_train.resize(prompt.size(), 0);
                     seq.insert(seq.end(), conv.begin() + start, conv.begin() + end);
                     seq_train.resize(seq.size(), 1);
@@ -342,7 +445,12 @@ static bool finetune_load_jsonl(llama_context * ctx, const std::string & path, c
                 ++n_skipped;
                 continue;
             }
-            append(conv, conv_train);
+            if (std::find(conv_train.begin(), conv_train.end(), 1) != conv_train.end()) {
+                append(conv, conv_train);
+            }
+            for (const auto & a : apart) {
+                append(a.first, a.second);
+            }
             ++n_chat;
         } catch (const std::exception & e) {
             LOG_WRN("%s: line %" PRId64 ": skipped: %s\n", __func__, n_lines,
@@ -351,11 +459,13 @@ static bool finetune_load_jsonl(llama_context * ctx, const std::string & path, c
         }
     }
 
-    if (getenv("LLAMA_FINETUNE_SHOW_MASK")) {
-        // the start of the data with the trained spans in [[ ]], to check the mask against the chat template
+    if (const char * show = getenv("LLAMA_FINETUNE_SHOW_MASK")) {
+        // the start of the data with the trained spans in [[ ]], to check the mask against the chat template;
+        // a number sets how many tokens are shown (default 400)
+        const size_t n_show = atoi(show) > 1 ? (size_t) atoi(show) : 400;
         std::string shown;
         bool in_train = false;
-        for (size_t i = 0; i < tokens.size() && i < 400; ++i) {
+        for (size_t i = 0; i < tokens.size() && i < n_show; ++i) {
             if (train[i] != in_train) {
                 shown += train[i] ? "[[" : "]]";
                 in_train = train[i];
@@ -377,6 +487,35 @@ static bool finetune_load_jsonl(llama_context * ctx, const std::string & path, c
     LOG_INF("%s: %" PRId64 " chats, %" PRId64 " texts, %" PRId64 " skipped (no assistant turn found, or not renderable); "
             "%zu tokens (%" PRId64 " padding), %" PRId64 " trained (%.1f %%)\n", __func__, n_chat, n_text, n_skipped,
             tokens.size(), n_padding, n_train, tokens.empty() ? 0.0 : 100.0*n_train/tokens.size());
+    if (n_long > 0) {
+        const int64_t n_ex  = n_chat + n_text;
+        const int64_t n_rec = ((int64_t) n_longest + 255) / 256 * 256;
+        LOG_WRN("%s: %" PRId64 " of %" PRId64 " examples are longer than a window of %" PRId64 " tokens (longest %zu): they "
+                "are split, each further window repeats the prompt and sees only part of what came before. With -c %" PRId64
+                " or more every example fits into one window; a smaller -ub keeps the memory low (the gradient is then cut "
+                "at ubatch boundaries, the forward pass still sees the whole example)\n",
+                __func__, n_long, n_ex, window, n_longest, n_rec);
+    }
+    if (n_apart > 0) {
+        LOG_INF("%s: %" PRId64 " answers trained on their own after their prompt: the template renders earlier turns "
+                "differently once later messages follow\n", __func__, n_apart);
+    }
+    if (n_empty_think > 0) {
+        LOG_INF("%s: %" PRId64 " answers: the empty reasoning block the template puts in front of them is left out, the "
+                "generation prompt with --reasoning off does not have it\n", __func__, n_empty_think);
+    }
+    if (n_lost_tools > 0) {
+        LOG_WRN("%s: %" PRId64 " examples skipped: the chat template does not render their tool calls, they would train an "
+                "empty answer (use a template that renders tool_calls, e.g. with --chat-template-file)\n", __func__, n_lost_tools);
+    }
+    if (n_lost_reasoning > 0) {
+        LOG_WRN("%s: %" PRId64 " examples: the chat template drops their reasoning, only the answer is trained\n",
+                __func__, n_lost_reasoning);
+    }
+    if (n_reasoning_off > 0) {
+        LOG_WRN("%s: %" PRId64 " answers carry reasoning_content, which is left out with --reasoning off (train it with --reasoning on)\n",
+                __func__, n_reasoning_off);
+    }
     if (n_skipped > 0 && n_chat == 0) {
         LOG_ERR("%s: no chat example could be rendered with this chat template\n", __func__);
         return false;
@@ -400,24 +539,27 @@ int main(int argc, char ** argv) {
         return 1;
     }
 
-    if (params.use_mmap) {
-        LOG_INF("%s: force disabling memory mapping because it would result in-read-only pointers to the weights\n",
-                __func__);
+    // full training updates the weights in place, which a read-only mapping does not allow; LoRA training leaves them
+    // untouched and keeps the mapping, so the base weights are not copied into private memory (and are shared through
+    // the page cache with a server running the same model)
+    if (params.use_mmap && params.lora_train_regex.empty()) {
+        LOG_INF("%s: full training: disabling memory mapping, the weights are updated in place\n", __func__);
         params.use_mmap = false;
     }
     if (params.n_gpu_layers == 0 && !params.no_op_offload) {
         // all layers on the CPU: keep the training graph there too (offloading large batches to a GPU would move
-        // the fused Gated Delta Net op away from its layer and select an unfused path that cannot be trained)
+        // the fused Gated Delta Net op away from its layer and select the slower unfused path)
         LOG_INF("%s: -ngl 0: disabling op offload\n", __func__);
         params.no_op_offload = true;
     }
     if (params.flash_attn_type == LLAMA_FLASH_ATTN_TYPE_AUTO) {
-        // the flash attention backward exists for the CPU and CUDA backends: use it there (less memory, same speed),
-        // train without flash attention when another GPU backend is present
+        // the flash attention backward exists for the CPU, CUDA and Vulkan backends: use it there (less memory, same
+        // speed), train without flash attention when another GPU backend is present
         bool fa_back = true;
         for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
             ggml_backend_dev_t dev = ggml_backend_dev_get(i);
-            if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU && strncmp(ggml_backend_dev_name(dev), "CUDA", 4) != 0) {
+            const char * name = ggml_backend_dev_name(dev);
+            if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU && strncmp(name, "CUDA", 4) != 0 && strncmp(name, "Vulkan", 6) != 0) {
                 fa_back = false;
             }
         }

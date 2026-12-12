@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Calculator (reference)</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  #display { font-size: 28px; border: 1px solid #888; padding: 8px; width: 260px; text-align: right; }
+  .keys { display: grid; grid-template-columns: repeat(4, 64px); gap: 4px; margin-top: 8px; }
+  button { font-size: 20px; padding: 10px; }
+</style>
+</head>
+<body>
+<div id="display">0</div>
+<div class="keys">
+  <button id="btn-7">7</button><button id="btn-8">8</button><button id="btn-9">9</button><button id="btn-div">/</button>
+  <button id="btn-4">4</button><button id="btn-5">5</button><button id="btn-6">6</button><button id="btn-mul">*</button>
+  <button id="btn-1">1</button><button id="btn-2">2</button><button id="btn-3">3</button><button id="btn-sub">-</button>
+  <button id="btn-0">0</button><button id="btn-dot">.</button><button id="btn-eq">=</button><button id="btn-add">+</button>
+  <button id="btn-clear">C</button>
+</div>
+<script>
+const display = document.getElementById("display");
+let expr = "";
+
+function show(text) { display.textContent = text === "" ? "0" : text; }
+// Evaluates + - * / with precedence: first * and /, then + and -.
+function evaluate(text) {
+  const tokens = text.match(/\d*\.?\d+|[-+*/]/g) || [];
+  const terms = [];
+  let op = "+";
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if ("+-*/".includes(t)) { op = t; continue; }
+    const n = parseFloat(t);
+    if (op === "+") terms.push(n);
+    else if (op === "-") terms.push(-n);
+    else if (op === "*") terms.push(terms.pop() * n);
+    else { if (n === 0) return "Error"; terms.push(terms.pop() / n); }
+  }
+  return String(parseFloat(terms.reduce((a, b) => a + b, 0).toFixed(10)));
+}
+function press(key) {
+  if (/^[0-9.+\-*/]$/.test(key)) expr += key;
+  else if (key === "=" || key === "Enter") expr = evaluate(expr);
+  else if (key === "Backspace") expr = expr.slice(0, -1);
+  else if (key === "Escape" || key === "C") expr = "";
+  else return;
+  show(expr);
+  if (expr === "Error") expr = "";
+}
+const names = {add: "+", sub: "-", mul: "*", div: "/", dot: ".", eq: "=", clear: "C"};
+document.querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+  const name = b.id.slice(4);
+  press(names[name] || name);
+}));
+document.addEventListener("keydown", e => press(e.key));
+</script>
+</body>
+</html>

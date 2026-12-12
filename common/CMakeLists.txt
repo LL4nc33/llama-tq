@@ -89,11 +89,15 @@ add_library(${TARGET} STATIC
     regex-partial.cpp
     reasoning-budget.cpp
     reasoning-budget.h
+    script-filter.cpp
+    script-filter.h
     regex-partial.h
     sampling.cpp
     sampling.h
     speculative.cpp
     speculative.h
+    subproc.cpp
+    subproc.h
     tq-profile.cpp
     tq-profile.h
     unicode.cpp
@@ -114,6 +118,10 @@ add_library(${TARGET} STATIC
 
 target_include_directories(${TARGET} PUBLIC . ../vendor)
 target_compile_features   (${TARGET} PUBLIC cxx_std_17)
+
+if (LLAMA_SUBPROCESS)
+    target_compile_definitions(${TARGET} PUBLIC LLAMA_SUBPROCESS)
+endif()
 
 if (BUILD_SHARED_LIBS)
     set_target_properties(${TARGET} PROPERTIES POSITION_INDEPENDENT_CODE ON)

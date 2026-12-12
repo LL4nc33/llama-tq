@@ -400,6 +400,9 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
     static const std::regex pattern_s_cache         ("cache_s_l\\d*");
     static const std::regex pattern_ssm_conv1d      ("blk\\.\\d*\\.ssm_conv1d.weight");
     static const std::regex pattern_ssm_out_weight  ("blk\\.\\d*\\.ssm_out.weight");
+    // qwen4exp: q, k, v and the output gate of a gated delta net layer in one matrix, beta and alpha in another
+    static const std::regex pattern_qkv_gate_weight ("blk\\.\\d*\\.attn_qkv_gate.weight");
+    static const std::regex pattern_ssm_beta_alpha_cat("blk\\.\\d*\\.ssm_beta_alpha.weight");
 
     static const std::regex pattern_ffn_up_gate_weight("blk\\.\\d*\\.ffn_(up|gate)(_exps)?.weight");
     static const std::regex pattern_ffn_up_gate_bias  ("blk\\.\\d*\\.ffn_(up|gate)(_exps)?.bias");
@@ -516,7 +519,8 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
         if (std::regex_match(tensor_name, pattern_r_cache) || std::regex_match(tensor_name, pattern_s_cache)) {
             return get_tensor_config_impl(GGML_BACKEND_SPLIT_AXIS_0, "ssm_out.weight");
         }
-        if (std::regex_match(tensor_name, pattern_ssm_conv1d)) {
+        if (std::regex_match(tensor_name, pattern_ssm_conv1d) || std::regex_match(tensor_name, pattern_qkv_gate_weight) ||
+                std::regex_match(tensor_name, pattern_ssm_beta_alpha_cat)) {
             return get_tensor_config_impl(GGML_BACKEND_SPLIT_AXIS_1, "ssm_out.weight");
         }
         if (std::regex_match(tensor_name, pattern_ssm_out_weight)) {
@@ -581,6 +585,14 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
                     GGML_ASSERT(tensor->ne[axis] == 2*key_dim + value_dim);
                     return std::vector<int64_t>(2 + head_ratio, key_dim);
                 }
+                if (std::regex_match(tensor_name, pattern_qkv_gate_weight)) {
+                    GGML_ASSERT(tensor->ne[axis] == 2*key_dim + 2*value_dim);
+                    return std::vector<int64_t>(2 + 2*head_ratio, key_dim);
+                }
+                if (std::regex_match(tensor_name, pattern_ssm_beta_alpha_cat)) {
+                    GGML_ASSERT(tensor->ne[axis] == 2*n_v_heads);
+                    return std::vector<int64_t>(2*head_ratio, n_k_heads);
+                }
                 if (std::regex_match(tensor_name, pattern_ssm_out_weight) && ud->model->hadamard_gdn_v_grouped &&
                         hadamard_block(il, "ssm_out.weight") > 0) {
                     // folded in grouped [head_dim, head_ratio, n_k_heads] order: whole K heads are contiguous
@@ -644,8 +656,12 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
                 return {granularity_qkv * head_ratio};
             }
             if (std::regex_match(tensor_name, pattern_qkv_weight) || std::regex_match(tensor_name, pattern_attn_gate_weight) ||
-                    std::regex_match(tensor_name, pattern_ssm_conv1d) || std::regex_match(tensor_name, pattern_ssm_out_weight)) {
+                    std::regex_match(tensor_name, pattern_ssm_conv1d) || std::regex_match(tensor_name, pattern_ssm_out_weight) ||
+                    std::regex_match(tensor_name, pattern_qkv_gate_weight)) {
                 return std::vector<int64_t>(segments.size(), granularity_qkv);
+            }
+            if (std::regex_match(tensor_name, pattern_ssm_beta_alpha_cat)) {
+                return std::vector<int64_t>(segments.size(), granularity_qkv / head_dim);
             }
             if (std::regex_match(tensor_name, pattern_ssm_dt) || std::regex_match(tensor_name, pattern_ssm_a) ||
                     std::regex_match(tensor_name, pattern_ssm_alpha) || std::regex_match(tensor_name, pattern_ssm_beta)) {
@@ -2573,11 +2589,14 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                             return (uint32_t)il < n_main && hparams.is_recurrent(il);
                         };
                     } else if (arch == LLM_ARCH_QWEN4EXP) {
-                        filter_attn = [&](int32_t il) {
-                            return il < (int32_t)hparams.n_layer && !hparams.is_recr(il);
+                        // the trunk caches its own layers; an MTP context caches only the MTP block, which has no recurrent part
+                        const int32_t n_main = (int32_t) (hparams.n_layer - hparams.nextn_predict_layers);
+                        const bool    mtp    = params.ctx_type == LLAMA_CONTEXT_TYPE_MTP;
+                        filter_attn = [&, n_main, mtp](int32_t il) {
+                            return (mtp ? il >= n_main : il < n_main) && il < (int32_t)hparams.n_layer && !hparams.is_recr(il);
                         };
-                        filter_recr = [&](int32_t il) {
-                            return il < (int32_t)hparams.n_layer && hparams.is_recr(il);
+                        filter_recr = [&, n_main, mtp](int32_t il) {
+                            return !mtp && il < n_main && hparams.is_recr(il);
                         };
                     }
 
@@ -2612,8 +2631,8 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                         // indexer tensors gets no indexer cache at all
                         llama_memory_hybrid::layer_filter_cb filter_idx = nullptr;
                         if (hparams.indexer_head_size > 0) {
-                            filter_idx = [&](int32_t il) {
-                                return il < (int32_t)hparams.n_layer && !hparams.is_recr(il) && hparams.dsv4_compress_ratios[il] > 0;
+                            filter_idx = [&, filter_attn](int32_t il) {
+                                return filter_attn(il) && hparams.dsv4_compress_ratios[il] > 0;
                             };
                         }
 
@@ -2636,6 +2655,7 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                             /* recurrent_type_s  */ GGML_TYPE_F32,
                             /* recurrent_rs_size */ std::max((uint32_t) 1, cparams.n_seq_max),
                             /* n_seq_max         */ cparams.n_seq_max,
+                            /* n_rs_seq          */ cparams.n_rs_seq,
                             /* offload           */ cparams.offload_kqv,
                             /* unified           */ cparams.kv_unified,
                             /* filter_attn       */ std::move(filter_attn),

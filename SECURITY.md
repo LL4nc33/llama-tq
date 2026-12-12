@@ -3,7 +3,7 @@
  - [**Reporting a vulnerability**](#reporting-a-vulnerability)
  - [**Requirements**](#requirements)
  - [**Covered Topics**](#covered-topics)
- - [**Using llama.cpp securely**](#using-llamacpp-securely)
+ - [**Using llama-tq securely**](#using-llama-tq-securely)
    - [Untrusted models](#untrusted-models)
    - [Untrusted inputs](#untrusted-inputs)
    - [Data privacy](#data-privacy)
@@ -19,6 +19,7 @@ If the issue is in code that llama-tq shares unchanged with upstream llama.cpp, 
 [upstream](https://github.com/ggml-org/llama.cpp/security/advisories/new) as well.
 
 llama-tq is maintained on a reasonable-effort basis. Please allow at least 90 days for a fix before public exposure.
+Fixes go into the latest release only.
 
 ## Requirements
 
@@ -43,11 +44,11 @@ Only vulnerabilities that fall within these parts of the project are considered 
     - Features not recommended for use in untrusted environments (e.g., router, MCP)
     - Bugs that can lead to Denial-of-Service attack
 
-Note that none of the topics under [Using llama.cpp securely](#using-llamacpp-securely) are considered vulnerabilities in llama-tq.
+Note that none of the topics under [Using llama-tq securely](#using-llama-tq-securely) are considered vulnerabilities in llama-tq.
 
 For vulnerabilities that fall within the `vendor` directory, please report them directly to the third-party project.
 
-## Using llama.cpp securely
+## Using llama-tq securely
 
 ### Untrusted models
 Be careful when running untrusted models. This classification includes models created by unknown developers or utilizing data obtained from unknown sources.

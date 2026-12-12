@@ -1,0 +1,261 @@
+#version 450
+
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#ifdef CLUSTERED
+#extension GL_KHR_shader_subgroup_clustered : require
+#endif
+
+// Backward pass of the gated delta net (GGML_OP_GATED_DELTA_NET_BACK), the algorithm of the CPU and CUDA versions:
+// each column j of the state M = S^T evolves on its own, so the states are recomputed per segment of seg tokens from
+// checkpoints (first a forward pass that stores the state at the start of every segment, then per segment, in
+// reverse, the state after each token), both in the scratch buffer.
+//
+// One workgroup holds all columns of one head, so the sums over the columns (dq, dk, dg, dbeta) are complete in it
+// and are written without atomics. Thread (column j, row group rg) holds rows rg*R .. rg*R+R-1 of column j. Sums
+// over the rows of a column go through shared memory; sums over the columns are subgroup adds over CL adjacent
+// columns, then a sum over the S_V/CL slots of a row group in shared memory. A head smaller than the subgroup puts
+// several row groups into one subgroup; the CLUSTERED variant then adds within clusters of S_V invocations.
+
+layout(constant_id = 0) const uint S_V = 128;
+layout(constant_id = 1) const uint KDA = 0;
+layout(constant_id = 2) const uint NG  = 8;   // row groups per column
+layout(constant_id = 3) const uint SG  = 32;  // subgroup size, divides S_V
+layout(constant_id = 4) const uint WG  = 1024; // S_V * NG
+
+const uint R     = S_V / NG;
+const uint CL    = S_V < SG ? S_V : SG; // columns in one subgroup add
+const uint NSLOT = S_V / CL;
+
+layout(local_size_x_id = 4, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform Parameters {
+    uint H; uint n_tokens; uint n_seqs; uint seg; uint n_seg;
+    uint sq1; uint sq2; uint sq3;
+    uint sv1; uint sv2; uint sv3;
+    uint sb1; uint sb2; uint sb3;
+    uint neq1; uint rq3;
+    float scale;
+    uint q_off; uint k_off; uint v_off; uint g_off; uint b_off; uint s_off; uint gr_off; uint d_off;
+};
+
+layout(binding = 0) readonly buffer QBuf    { float data_q[];    };
+layout(binding = 1) readonly buffer KBuf    { float data_k[];    };
+layout(binding = 2) readonly buffer VBuf    { float data_v[];    };
+layout(binding = 3) readonly buffer GBuf    { float data_g[];    };
+layout(binding = 4) readonly buffer BetaBuf { float data_beta[]; };
+layout(binding = 5) readonly buffer SBuf    { float data_s[];    };
+layout(binding = 6) readonly buffer GradBuf { float data_grad[]; };
+layout(binding = 7)          buffer DstBuf  { float data_dst[];  };
+layout(binding = 8)          buffer ScrBuf  { float data_scr[];  }; // checkpoints, then the states of a segment
+
+shared float colred[NG * S_V];
+shared float rowred[3 * NSLOT * S_V];
+shared float sc_da[NG * NSLOT];
+shared float sc_db[NG * NSLOT];
+
+uint col, rg;
+
+// sum over the CL adjacent columns of this thread's row group
+float cols_add(float x) {
+#ifdef CLUSTERED
+    // the cluster size must be a literal
+    if (CL == 16) {
+        return subgroupClusteredAdd(x, 16u);
+    }
+    if (CL == 32) {
+        return subgroupClusteredAdd(x, 32u);
+    }
+    if (CL == 64) {
+        return subgroupClusteredAdd(x, 64u);
+    }
+#endif
+    return subgroupAdd(x);
+}
+
+// sum over the rows of this thread's column
+float col_sum(float partial) {
+    colred[rg * S_V + col] = partial;
+    barrier();
+    float s = 0.0;
+    [[unroll]] for (uint i = 0; i < NG; i++) {
+        s += colred[i * S_V + col];
+    }
+    barrier();
+    return s;
+}
+
+void main() {
+    const uint h    = gl_WorkGroupID.x;
+    const uint sq   = gl_WorkGroupID.y;
+    const uint tid  = gl_LocalInvocationIndex;
+    col = tid % S_V;
+    rg  = tid / S_V;
+    const uint slot = col / CL;
+    const bool lead = gl_SubgroupInvocationID % CL == 0;
+    const uint row0 = rg * R;
+
+    const uint iq1  = h % neq1;
+    const uint iq3  = sq / rq3;
+    const uint SS   = S_V * S_V;
+    const uint n_v  = S_V * H * n_tokens * n_seqs;
+    const uint head = sq * H + h;
+
+    const uint out_dq = d_off;
+    const uint out_dk = out_dq + n_v;
+    const uint out_dv = out_dk + n_v;
+    const uint out_dg = out_dv + n_v;
+    const uint out_db = out_dg + (KDA != 0 ? n_v : n_v / S_V);
+
+    const uint ckpt  = head * n_seg * SS + col * S_V + row0;
+    const uint segst = n_seqs * H * n_seg * SS + head * seg * SS + col * S_V + row0;
+
+    float m[R];  // the running column / the column after token t
+    float dm[R]; // gradient of the column
+    float p[R];  // the column before token t
+    float a[R];
+    float kr[R];
+
+    // one forward step of this column: m := a*m + k*d with d = beta*(v_col - dot(a*m, k))
+    #define LOAD_GATE(t) { \
+        const uint gb = sq * sb3 + (t) * sb2 + h * sb1; \
+        if (KDA != 0) { \
+            [[unroll]] for (uint r = 0; r < R; r++) { a[r] = exp(data_g[g_off + gb * S_V + row0 + r]); } \
+        } else { \
+            const float av = exp(data_g[g_off + gb]); \
+            [[unroll]] for (uint r = 0; r < R; r++) { a[r] = av; } \
+        } }
+    #define STEP(t) { \
+        const uint kb = k_off + iq3 * sq3 + (t) * sq2 + iq1 * sq1 + row0; \
+        const float b = data_beta[b_off + sq * sb3 + (t) * sb2 + h * sb1]; \
+        LOAD_GATE(t); \
+        float s = 0.0; \
+        [[unroll]] for (uint r = 0; r < R; r++) { kr[r] = data_k[kb + r]; m[r] *= a[r]; s += m[r] * kr[r]; } \
+        s = col_sum(s); \
+        const float d = b * (data_v[v_off + sq * sv3 + (t) * sv2 + h * sv1 + col] - s); \
+        [[unroll]] for (uint r = 0; r < R; r++) { m[r] += kr[r] * d; } }
+
+    [[unroll]] for (uint r = 0; r < R; r++) {
+        m[r] = data_s[s_off + head * SS + col * S_V + row0 + r];
+    }
+    for (uint t = 0; t < n_tokens; t++) {
+        if (t % seg == 0) {
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                data_scr[ckpt + (t / seg) * SS + r] = m[r];
+            }
+        }
+        STEP(t);
+    }
+    [[unroll]] for (uint r = 0; r < R; r++) {
+        dm[r] = data_grad[gr_off + n_v + head * SS + col * S_V + row0 + r];
+    }
+
+    for (int is = int(n_seg) - 1; is >= 0; is--) {
+        const uint t0 = uint(is) * seg;
+        const uint t1 = min(t0 + seg, n_tokens);
+
+        [[unroll]] for (uint r = 0; r < R; r++) {
+            m[r] = data_scr[ckpt + uint(is) * SS + r];
+        }
+        for (uint t = t0; t < t1; t++) {
+            STEP(t);
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                data_scr[segst + (t - t0) * SS + r] = m[r];
+            }
+        }
+
+        for (int ti = int(t1) - 1; ti >= int(t0); ti--) {
+            const uint t  = uint(ti);
+            const uint qb = q_off + iq3 * sq3 + t * sq2 + iq1 * sq1 + row0;
+            const uint kb = k_off + iq3 * sq3 + t * sq2 + iq1 * sq1 + row0;
+            const uint gb = sq * sb3 + t * sb2 + h * sb1;
+            const float b  = data_beta[b_off + gb];
+            const float vj = data_v[v_off + sq * sv3 + t * sv2 + h * sv1 + col];
+            const uint io  = ((sq * n_tokens + t) * H + h) * S_V;
+            const float doj = data_grad[gr_off + io + col];
+            LOAD_GATE(t);
+
+            float u = 0.0;
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                m[r]  = data_scr[segst + (t - t0) * SS + r];
+                p[r]  = t > t0 ? data_scr[segst + (t - t0 - 1) * SS + r] : data_scr[ckpt + uint(is) * SS + r];
+                kr[r] = data_k[kb + r];
+                u += a[r] * p[r] * kr[r];
+            }
+            u = col_sum(u);
+            const float d  = b * (vj - u);
+            const float cj = scale * doj;
+
+            // output: dM += c*do_j*q, dq += c*do_j*M
+            float dd = 0.0;
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                const float x = cols_add(cj * m[r]);
+                if (lead) {
+                    rowred[(0 * NSLOT + slot) * S_V + row0 + r] = x;
+                }
+                dm[r] += cj * data_q[qb + r];
+                dd += dm[r] * kr[r];
+            }
+            dd = col_sum(dd);
+            if (rg == 0) {
+                data_dst[out_dv + io + col] = b * dd;
+            }
+            const float db_part = rg == 0 ? dd * (vj - u) : 0.0;
+            const float du = -b * dd;
+
+            float da_sum = 0.0;
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                const float x = cols_add(d * dm[r] + du * a[r] * p[r]);
+                if (lead) {
+                    rowred[(1 * NSLOT + slot) * S_V + row0 + r] = x;
+                }
+                dm[r] += du * kr[r];
+                const float dai = dm[r] * p[r];
+                if (KDA != 0) {
+                    const float y = cols_add(dai);
+                    if (lead) {
+                        rowred[(2 * NSLOT + slot) * S_V + row0 + r] = y;
+                    }
+                } else {
+                    da_sum += dai;
+                }
+                dm[r] *= a[r];
+            }
+            const float da_tot = cols_add(da_sum);
+            const float db_tot = cols_add(db_part);
+            if (lead) {
+                sc_da[rg * NSLOT + slot] = da_tot;
+                sc_db[rg * NSLOT + slot] = db_tot;
+            }
+            barrier();
+
+            if (tid < S_V) {
+                float dq = 0.0, dk = 0.0, da = 0.0;
+                [[unroll]] for (uint s = 0; s < NSLOT; s++) {
+                    dq += rowred[(0 * NSLOT + s) * S_V + tid];
+                    dk += rowred[(1 * NSLOT + s) * S_V + tid];
+                    da += rowred[(2 * NSLOT + s) * S_V + tid];
+                }
+                data_dst[out_dq + io + tid] = dq;
+                data_dst[out_dk + io + tid] = dk;
+                if (KDA != 0) {
+                    data_dst[out_dg + io + tid] = da * exp(data_g[g_off + gb * S_V + tid]);
+                }
+            }
+            if (tid == 0) {
+                float da = 0.0, db = 0.0;
+                for (uint s = 0; s < NG * NSLOT; s++) {
+                    da += sc_da[s];
+                    db += sc_db[s];
+                }
+                const uint ih = (sq * n_tokens + t) * H + h;
+                if (KDA == 0) {
+                    data_dst[out_dg + ih] = da * exp(data_g[g_off + gb]);
+                }
+                data_dst[out_db + ih] = db;
+            }
+            barrier();
+        }
+    }
+}

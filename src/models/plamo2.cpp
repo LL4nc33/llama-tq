@@ -373,7 +373,7 @@ ggml_tensor * llama_model_plamo2::graph::build_plamo2_mamba_layer(llm_graph_inpu
         // (this is necessary in order to properly use the states before they are overwritten,
         //  while avoiding to make unnecessary copies of the states)
         auto get_ssm_rows = [&](ggml_context * ctx, ggml_tensor * states, ggml_tensor * ids) {
-            ggml_tensor * ssm = ggml_reshape_4d(ctx, states, d_state, head_dim, n_heads, mctx_cur->get_size());
+            ggml_tensor * ssm = build_ssm_scan_states(ctx, states, d_state, head_dim, n_heads);
 
             // Custom operator to optimize the parallel associative scan
             // as described in the Annex D of the Mamba paper.

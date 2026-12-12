@@ -1,0 +1,64 @@
+#version 450
+
+// grad_as[c, r, k] = sum over the routing pairs (e, t) of expert k of b[c, e mod n_used_b, t] * grad_c[r, e, t].
+// A 16 x 16 workgroup computes a 32 x 32 tile (c, r) of expert k from the pairs that moe_route listed for it, 16 pairs
+// at a time through shared memory. Each cell has one writer, so no atomics are needed.
+
+#extension GL_EXT_control_flow_attributes : require
+
+#include "moe_grad_head.glsl"
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(binding = 0) readonly buffer G     { float data_g[];     };
+layout(binding = 1) readonly buffer B     { float data_b[];     };
+layout(binding = 2) readonly buffer Table { uint  data_table[]; };
+layout(binding = 3) writeonly buffer D    { float data_d[];     };
+
+shared float sb[16][33];
+shared float sg[16][33];
+
+void main() {
+    const uint tx = gl_LocalInvocationID.x, ty = gl_LocalInvocationID.y;
+    const uint tid = ty * 16 + tx;
+    const uint c0 = gl_WorkGroupID.x * 32, r0 = gl_WorkGroupID.y * 32, k = gl_WorkGroupID.z;
+    const uint start = data_table[k], end = data_table[k + 1];
+
+    float acc[2][2] = {{0.0, 0.0}, {0.0, 0.0}};
+    for (uint j0 = start; j0 < end; j0 += 16) {
+        for (uint idx = tid; idx < 16 * 32; idx += 256) {
+            const uint jj = idx / 32, x = idx % 32;
+            const uint j  = j0 + jj;
+            float bv = 0.0, gv = 0.0;
+            if (j < end) {
+                const uint pr = data_table[p.n_expert + 1 + j];
+                const uint e  = pr % p.n_used, t = pr / p.n_used;
+                if (c0 + x < p.D_in) {
+                    bv = data_b[p.b_off + c0 + x + (e % p.n_used_b) * p.b_s1 + t * p.b_s2];
+                }
+                if (r0 + x < p.D_out) {
+                    gv = data_g[p.g_off + r0 + x + e * p.g_s1 + t * p.g_s2];
+                }
+            }
+            sb[jj][x] = bv;
+            sg[jj][x] = gv;
+        }
+        barrier();
+        [[unroll]] for (uint jj = 0; jj < 16; jj++) {
+            [[unroll]] for (uint i = 0; i < 2; i++) {
+                [[unroll]] for (uint l = 0; l < 2; l++) {
+                    acc[i][l] += sb[jj][tx + 16 * i] * sg[jj][ty + 16 * l];
+                }
+            }
+        }
+        barrier();
+    }
+    [[unroll]] for (uint i = 0; i < 2; i++) {
+        [[unroll]] for (uint l = 0; l < 2; l++) {
+            const uint c = c0 + tx + 16 * i, r = r0 + ty + 16 * l;
+            if (c < p.D_in && r < p.D_out) {
+                data_d[p.d_off + c + r * p.D_in + k * p.D_in * p.D_out] = acc[i][l];
+            }
+        }
+    }
+}

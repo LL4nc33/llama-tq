@@ -44,6 +44,8 @@ struct llm_build_mamba_base : public llm_graph_context {
     ggml_tensor * build_mamba_layer(llm_graph_input_rs * inp, ggml_tensor * cur, const llama_model & model, const llama_ubatch & ubatch, int il);
     ggml_tensor * build_mamba2_layer(llm_graph_input_rs * inp, ggml_tensor * cur, const llama_model & model, const llama_ubatch & ubatch, int il) const;
 
+    // the cache rows of the ssm states as the scan reads them: {d_state, head_dim, n_head, cache size}
+    ggml_tensor * build_ssm_scan_states(ggml_context * ctx, ggml_tensor * states, int64_t d_state, int64_t head_dim, int64_t n_head) const;
 };
 
 struct llm_build_delta_net_base : public llm_graph_context {
@@ -371,6 +373,12 @@ struct llama_model_modern_bert : public llama_model_base {
 
     struct graph : public llm_graph_context {
         graph(const llama_model & model, const llm_graph_params & params);
+
+        ggml_tensor * build_decision_head(
+                const llama_model & model,
+                ggml_tensor * inp,
+                llm_graph_input_attn_no_cache * inp_attn,
+                ggml_tensor * inp_out_ids);
     };
 
     std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
@@ -2144,13 +2152,19 @@ struct llama_model_qwen4exp : public llama_model_base {
     struct graph : public llm_build_delta_net_base {
         graph(const llama_model & model, const llm_graph_params & params);
 
+        // sets up the graph context only, for graph_mtp which builds its own body
+        struct no_build {};
+        graph(const llama_model & model, const llm_graph_params & params, no_build);
+
         // graph inputs, defined in qwen4exp.cpp
-        class llm_graph_input_qsa; // QSA sparse attention block layout
+        class llm_graph_input_kpool; // QSA k-pool inputs, shared by the QSA layers
         class llm_graph_input_ple; // PLE n-gram hash rows
 
-    private:
+    protected:
         ggml_tensor * build_layer_attn(
             llm_graph_input_attn_kv * inp_attn,
+            const llama_memory_hybrid_idx_context * mctx_hyb,
+            llm_graph_input_kpool * inp_kpool,
                     ggml_tensor * cur,
                     ggml_tensor * inp_pos,
                             int   il);
@@ -2170,6 +2184,7 @@ struct llama_model_qwen4exp : public llama_model_base {
                     ggml_tensor *  w_down,
                     ggml_tensor *  w_up,
                     ggml_tensor *  w_inject,
+                    ggml_tensor *  w_down_inject,
                     ggml_tensor ** inject,
                     int            il);
 
@@ -2189,24 +2204,42 @@ struct llama_model_qwen4exp : public llama_model_base {
                     ggml_tensor * input,
                             int   il);
 
-        ggml_tensor * build_qsa_top_k(
+        llm_graph_input_kpool * build_inp_kpool(const llama_memory_hybrid_idx_context * mctx_hyb);
+
+        // what the QSA indexer scores with: its queries [idx_dim, n_idx_h, n_tokens], the pooled keys
+        // [idx_dim, 1, n_pool] and the head weights [n_idx_h, n_tokens]
+        struct qsa_index {
+            ggml_tensor * q       = nullptr;
+            ggml_tensor * pooled  = nullptr;
+            ggml_tensor * weights = nullptr;
+        };
+
+        // stores this ubatch's indexer keys, pools the blocks it completes, and builds the indexer queries
+        qsa_index build_qsa_index(
             const llama_memory_hybrid_idx_context * mctx_hyb,
+            llm_graph_input_kpool * inp_kpool,
                     ggml_tensor * cur,
                     ggml_tensor * inp_pos,
-                    ggml_tensor * kq_mask,
-                    int *         sections,
                     int           il);
 
-        // the dense KQ mask as F32, which the QSA ops need: the mask itself when it already is F32,
-        // otherwise one cast per graph that every QSA layer shares
-        ggml_tensor * build_kq_mask_f32(ggml_tensor * kq_mask);
+        // the QSA selection mask [n_kv, n_tok] of the tokens [t0, t0 + n_tok): the top pools plus the incomplete tail
+        ggml_tensor * build_qsa_sel(
+            llm_graph_input_kpool * inp_kpool,
+                const qsa_index & index,
+                    int64_t       t0,
+                    int64_t       n_tok,
+                    int           il);
+
+        // how many tokens build_attn_qsa selects and attends at a time, see qwen4exp.cpp
+        int64_t qsa_chunk_tokens(const llm_graph_input_kpool * inp_kpool) const;
 
         ggml_tensor * build_attn_qsa(
             llm_graph_input_attn_kv * inp,
+            llm_graph_input_kpool *   inp_kpool,
+                const qsa_index &     index,
                     ggml_tensor * q_cur,
                     ggml_tensor * k_cur,
                     ggml_tensor * v_cur,
-                    ggml_tensor * top_k,
                     float         kq_scale,
                     int           il);
 
@@ -2229,13 +2262,16 @@ struct llama_model_qwen4exp : public llama_model_base {
 
         const llama_model & model;
 
-        std::unordered_map<uint32_t, llm_graph_input_qsa *> qsa_inps;
         std::unordered_map<const ggml_tensor *, ggml_tensor *> rs_rows;
 
-        ggml_tensor * kq_mask_f32 = nullptr; // cache of build_kq_mask_f32
     };
 
     std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
+
+    // LLM_GRAPH_TYPE_DECODER_MTP: the draft head over the hc-wide residual of the target
+    struct graph_mtp : public graph {
+        graph_mtp(const llama_model & model, const llm_graph_params & params);
+    };
 };
 
 

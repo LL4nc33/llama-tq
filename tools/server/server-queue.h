@@ -144,6 +144,9 @@ public:
     // This function blocks the thread until there is a response for one of the id_tasks
     server_task_result_ptr recv(const std::unordered_set<int> & id_tasks);
 
+    // broadcast a new result to all waiting tasks
+    void broadcast(server_task_result_ptr && result);
+
     // same as recv(), but have timeout in seconds
     // if timeout is reached, nullptr is returned
     server_task_result_ptr recv_with_timeout(const std::unordered_set<int> & id_tasks, int timeout);

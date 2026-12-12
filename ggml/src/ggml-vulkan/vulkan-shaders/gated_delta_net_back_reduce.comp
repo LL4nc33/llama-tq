@@ -1,0 +1,31 @@
+#version 450
+
+// Second pass of gated_delta_net_back_cols.comp: adds the partial sums of dq, dk, dg and dbeta that the workgroups of
+// a head left in the scratch buffer, slice after slice, and writes them to their place in dst (dv is already there).
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform Parameters {
+    uint n_v;    // elements of dq, dk and dv
+    uint n_g;    // elements of dg
+    uint n_b;    // elements of dbeta
+    uint n_cb;   // slices, one per workgroup of a head
+    uint part;   // start of the slices in the scratch buffer
+    uint d_off;  // misalignment of dst, in floats
+};
+
+layout(binding = 0) readonly buffer ScrBuf { float data_scr[]; };
+layout(binding = 1)          buffer DstBuf { float data_dst[]; };
+
+void main() {
+    const uint P = 2 * n_v + n_g + n_b; // one slice: dq | dk | dg | dbeta
+    // the dispatch is capped at the workgroup count limit, so threads stride over the elements
+    for (uint e = gl_GlobalInvocationID.x; e < P; e += gl_NumWorkGroups.x * gl_WorkGroupSize.x) {
+        float s = 0.0;
+        for (uint c = 0; c < n_cb; c++) {
+            s += data_scr[part + c * P + e];
+        }
+        // dst: dq | dk | dv | dg | dbeta
+        data_dst[d_off + (e < 2 * n_v ? e : e + n_v)] = s;
+    }
+}

@@ -74,7 +74,8 @@ static inline float op_log(float x) {
 }
 
 static inline float op_expm1(float x) {
-    return expf(x) - 1.0f;
+    // expf(x) - 1 cancels for small |x|
+    return expm1f(x);
 }
 
 static inline float op_softplus(float x) {
@@ -95,6 +96,10 @@ static inline float op_round(float x) {
 
 static inline float op_trunc(float x) {
     return truncf(x);
+}
+
+static inline float op_erf(float x) {
+    return erff(x);
 }
 
 template <float (*op)(float), typename src0_t, typename dst_t>
@@ -320,6 +325,10 @@ void ggml_compute_forward_round(const ggml_compute_params * params, ggml_tensor 
 
 void ggml_compute_forward_trunc(const ggml_compute_params * params, ggml_tensor * dst) {
     unary_op<op_trunc>(params, dst);
+}
+
+void ggml_compute_forward_erf(const ggml_compute_params * params, ggml_tensor * dst) {
+    unary_op<op_erf>(params, dst);
 }
 
 void ggml_compute_forward_xielu(const ggml_compute_params * params, ggml_tensor * dst) {

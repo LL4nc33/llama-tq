@@ -1,0 +1,71 @@
+#version 450
+
+// TurboQuant codebook blocks (ktq*_1 / vtq*_1) to f16 for flash attention on a dequantized K/V copy, read
+// [HS, NH, KV, NS] and written [HS, KV, NH, NS] like dequant_q8_0.comp with DEQUANT_TRANSPOSE. One invocation per
+// block; KTQ blocks are rotated back (dequantize_row_ktq*_1: FWHT, then the signs).
+
+#include "dequant_head.glsl"
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout (binding = 0) readonly buffer A {A_TYPE data_a[];};
+layout (binding = 1) writeonly buffer D {D_TYPE data_b[];};
+layout (binding = 2) readonly buffer R {int data_rows[];};
+
+void main() {
+    const uint ib = gl_WorkGroupID.x * 256 + gl_LocalInvocationID.x;
+    if (ib >= p.nel / QUANT_K_TQ) {
+        return;
+    }
+
+    const uint HS = p.M, NH = p.K, KVn = p.stride_a;
+    const uint e0 = ib * QUANT_K_TQ;
+    const uint b_idx = (e0 % HS)
+                     + ((e0 / (HS * NH)) % KVn) * HS
+                     + ((e0 / HS) % NH) * (HS * KVn)
+                     + (e0 / (HS * NH * KVn)) * (HS * KVn * NH);
+    uint a_idx = ib;
+    // a nonzero stride_b is the size of the shared cache for row-list gathers
+    if (p.stride_b != 0) {
+        const uint blocks_per_row = HS * NH / QUANT_K_TQ;
+        const uint row = uint(data_rows[ib / blocks_per_row]);
+        if (row >= p.stride_b) {
+            [[unroll]] for (uint j = 0; j < QUANT_K_TQ; ++j) {
+                data_b[b_idx + j] = D_TYPE(0.0);
+            }
+            return;
+        }
+        a_idx = row * blocks_per_row + ib % blocks_per_row;
+    }
+
+    const float d = unpackHalf2x16(uint(data_a[a_idx].d)).x;
+    const uint m = (1u << TQ_BITS) - 1u;
+    float v[QUANT_K_TQ];
+    [[unroll]] for (uint j = 0; j < QUANT_K_TQ; ++j) {
+        const uint off = TQ_BITS * j;
+        uint q = uint(data_a[a_idx].qs[off / 8]) >> (off % 8);
+        if (off % 8 + TQ_BITS > 8) {
+            q |= uint(data_a[a_idx].qs[off / 8 + 1]) << (8 - off % 8);
+        }
+        v[j] = TQ_CB(q & m) * float(TQ_CB_SCALE);
+    }
+#if defined(TQ_KTQ)
+    [[unroll]] for (uint len = 1; len < QUANT_K_TQ; len <<= 1) {
+        [[unroll]] for (uint i = 0; i < QUANT_K_TQ; i += len << 1) {
+            [[unroll]] for (uint j = 0; j < len; ++j) {
+                const float a = v[i + j];
+                const float b = v[i + j + len];
+                v[i + j]       = a + b;
+                v[i + j + len] = a - b;
+            }
+        }
+    }
+    [[unroll]] for (uint j = 0; j < QUANT_K_TQ; ++j) {
+        v[j] *= float(TQ_CB_SCALE);
+        v[j] = ((TQ_KTQ_SIGNS >> j) & 1u) != 0u ? v[j] : -v[j];
+    }
+#endif
+    [[unroll]] for (uint j = 0; j < QUANT_K_TQ; ++j) {
+        data_b[b_idx + j] = D_TYPE(v[j] * d);
+    }
+}

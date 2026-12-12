@@ -379,17 +379,21 @@ void ggml_cuda_op_gated_delta_net_to_cache(ggml_backend_cuda_context & ctx, ggml
 // As in the forward kernel each warp owns one column j of S (row j of M = S^T), the lanes hold its elements i.
 // A column evolves independently of the others, so each warp recomputes its own history: first a forward pass
 // that stores the column at the start of every segment, then per segment (in reverse) the column after each
-// token, both in global scratch. Only dq, dk, dg (and dbeta) sum over the columns: per token the warps of a block
-// add them up in shared memory and add the block's sum to the zero-initialised outputs atomically.
+// token, both in global scratch. Only dq, dk, dg (and dbeta) sum over the columns: per token each of the NC warps of a
+// block writes its column's terms to its own slots in shared memory, the block adds them up in a fixed order and adds
+// its sum to the zero-initialised outputs atomically, one atomic per element and block, or, when part is given, writes it
+// to its own slice of part, which gated_delta_net_back_reduce then adds up in a fixed order (no atomics, the same result
+// on every run).
 
 
-template <int S_v, bool KDA>
+template <int S_v, bool KDA, int NC>
 __global__ void gated_delta_net_back_cuda(
         const float * q, const float * k, const float * v, const float * g, const float * beta,
         const float * state_in, const float * grad, float * dst, float * ckpt, float * seg_states,
         int64_t H, int64_t n_tokens, int64_t n_seqs, int64_t seg, int64_t n_seg,
         int64_t sq1, int64_t sq2, int64_t sq3, int64_t sv1, int64_t sv2, int64_t sv3,
-        int64_t sb1, int64_t sb2, int64_t sb3, const uint3 neqk1_magic, const uint3 rq3_magic, float scale) {
+        int64_t sb1, int64_t sb2, int64_t sb3, const uint3 neqk1_magic, const uint3 rq3_magic, float scale,
+        float * part, int64_t P) {
     constexpr int warp_size     = ggml_cuda_get_physical_warp_size() < S_v ? ggml_cuda_get_physical_warp_size() : S_v;
     constexpr int rows_per_lane = S_v / warp_size;
 
@@ -402,10 +406,12 @@ __global__ void gated_delta_net_back_cuda(
     const uint32_t iq1 = fastmodulo(h, neqk1_magic);
     const uint32_t iq3 = fastdiv(sequence, rq3_magic);
 
-    __shared__ float sh_dq[S_v];
-    __shared__ float sh_dk[S_v];
-    __shared__ float sh_da[S_v];
-    __shared__ float sh_db;
+    __shared__ float sh_dq[NC * S_v];
+    __shared__ float sh_dk[NC * S_v];
+    __shared__ float sh_da[KDA ? NC * S_v : 1];
+    __shared__ float sh_s[2 * NC]; // per column: the dg term (scalar gate) and the dbeta term
+    const int wy  = threadIdx.y;
+    const int tid = wy * warp_size + lane;
 
     const int64_t SS    = (int64_t) S_v * S_v;
     const int64_t n_v   = (int64_t) S_v * H * n_tokens * n_seqs;
@@ -501,16 +507,6 @@ __global__ void gated_delta_net_back_cuda(
         }
 
         for (int64_t t = t1 - 1; t >= t0; t--) {
-            for (int i = threadIdx.y * warp_size + lane; i < S_v; i += blockDim.y * warp_size) {
-                sh_dq[i] = 0.0f;
-                sh_dk[i] = 0.0f;
-                sh_da[i] = 0.0f;
-            }
-            if (threadIdx.x == 0 && threadIdx.y == 0) {
-                sh_db = 0.0f;
-            }
-            __syncthreads();
-
             if (active) {
                 const float * q_t = q + iq3 * sq3 + t * sq2 + iq1 * sq1;
                 const float * k_t = k + iq3 * sq3 + t * sq2 + iq1 * sq1;
@@ -539,14 +535,13 @@ __global__ void gated_delta_net_back_cuda(
 #pragma unroll
                 for (int r = 0; r < rows_per_lane; r++) {
                     const int i = r * warp_size + lane;
-                    atomicAdd(&sh_dq[i], cj * m[r]);
+                    sh_dq[wy * S_v + i] = cj * m[r];
                     dm[r] += cj * q_t[i];
                     dd += dm[r] * kr[r];
                 }
                 dd = warp_reduce_sum<warp_size>(dd);
                 if (lane == 0) {
                     out_dv[io + col] = b * dd;
-                    atomicAdd(&sh_db, dd * (vj - u));
                 }
                 const float du = -b * dd;
 
@@ -554,11 +549,11 @@ __global__ void gated_delta_net_back_cuda(
 #pragma unroll
                 for (int r = 0; r < rows_per_lane; r++) {
                     const int i = r * warp_size + lane;
-                    atomicAdd(&sh_dk[i], d * dm[r] + du * a[r] * p[r]);
+                    sh_dk[wy * S_v + i] = d * dm[r] + du * a[r] * p[r];
                     dm[r] += du * kr[r];
                     const float dai = dm[r] * p[r];
                     if constexpr (KDA) {
-                        atomicAdd(&sh_da[i], dai);
+                        sh_da[wy * S_v + i] = dai;
                     } else {
                         da_sum += dai;
                     }
@@ -566,30 +561,77 @@ __global__ void gated_delta_net_back_cuda(
                 }
                 if constexpr (!KDA) {
                     da_sum = warp_reduce_sum<warp_size>(da_sum);
-                    if (lane == 0) {
-                        atomicAdd(&sh_da[0], da_sum);
-                    }
+                }
+                if (lane == 0) {
+                    sh_s[wy]      = da_sum;
+                    sh_s[NC + wy] = dd * (vj - u);
                 }
             }
             __syncthreads();
 
+            // the sums over the block's columns, in a fixed order
             const int64_t io = (((int64_t) sequence * n_tokens + t) * H + h) * S_v;
             const int64_t gb = sequence * sb3 + t * sb2 + h * sb1;
-            for (int i = threadIdx.y * warp_size + lane; i < S_v; i += blockDim.y * warp_size) {
-                atomicAdd(&out_dq[io + i], sh_dq[i]);
-                atomicAdd(&out_dk[io + i], sh_dk[i]);
-                if constexpr (KDA) {
-                    atomicAdd(&out_dg[io + i], sh_da[i] * expf(g[gb * S_v + i]));
+            for (int i = tid; i < S_v; i += NC * warp_size) {
+                float sq_ = 0.0f, sk_ = 0.0f, sa_ = 0.0f;
+#pragma unroll
+                for (int c = 0; c < NC; c++) {
+                    sq_ += sh_dq[c * S_v + i];
+                    sk_ += sh_dk[c * S_v + i];
+                    if constexpr (KDA) {
+                        sa_ += sh_da[c * S_v + i];
+                    }
+                }
+                if (part) {
+                    float * pb = part + blockIdx.z * P; // the slice: dq | dk | dg | dbeta
+                    pb[io + i]       = sq_;
+                    pb[n_v + io + i] = sk_;
+                    if constexpr (KDA) {
+                        pb[2 * n_v + io + i] = sa_ * expf(g[gb * S_v + i]);
+                    }
+                } else {
+                    atomicAdd(&out_dq[io + i], sq_);
+                    atomicAdd(&out_dk[io + i], sk_);
+                    if constexpr (KDA) {
+                        atomicAdd(&out_dg[io + i], sa_ * expf(g[gb * S_v + i]));
+                    }
                 }
             }
-            if (threadIdx.x == 0 && threadIdx.y == 0) {
-                if constexpr (!KDA) {
-                    atomicAdd(&out_dg[(((int64_t) sequence * n_tokens + t) * H + h)], sh_da[0] * expf(g[gb]));
+            if (tid == 0) {
+                float sa_ = 0.0f, sb_ = 0.0f;
+#pragma unroll
+                for (int c = 0; c < NC; c++) {
+                    sa_ += sh_s[c];
+                    sb_ += sh_s[NC + c];
                 }
-                atomicAdd(&out_db[(((int64_t) sequence * n_tokens + t) * H + h)], sh_db);
+                const int64_t ih  = ((int64_t) sequence * n_tokens + t) * H + h;
+                const int64_t n_g = KDA ? n_v : n_v / S_v;
+                if (part) {
+                    float * pb = part + blockIdx.z * P;
+                    if constexpr (!KDA) {
+                        pb[2 * n_v + ih] = sa_ * expf(g[gb]);
+                    }
+                    pb[2 * n_v + n_g + ih] = sb_;
+                } else {
+                    if constexpr (!KDA) {
+                        atomicAdd(&out_dg[ih], sa_ * expf(g[gb]));
+                    }
+                    atomicAdd(&out_db[ih], sb_);
+                }
             }
             __syncthreads();
         }
+    }
+}
+
+// adds the slices of the blocks of a head: dst = dq | dk | dv | dg | dbeta, a slice dq | dk | dg | dbeta (dv is in dst)
+static __global__ void gated_delta_net_back_reduce(const float * part, float * dst, int64_t P, int64_t n_v, int n_slices) {
+    for (int64_t e = (int64_t) blockIdx.x * blockDim.x + threadIdx.x; e < P; e += (int64_t) gridDim.x * blockDim.x) {
+        float sum = 0.0f;
+        for (int c = 0; c < n_slices; c++) {
+            sum += part[c * P + e];
+        }
+        dst[e < 2 * n_v ? e : e + n_v] = sum;
     }
 }
 
@@ -597,9 +639,9 @@ template <bool KDA>
 static void launch_gated_delta_net_back(ggml_backend_cuda_context & ctx, ggml_tensor * dst,
         int64_t S_v, int64_t H, int64_t n_tokens, int64_t n_seqs, float * ckpt, float * seg_states, int64_t seg, int64_t n_seg,
         int64_t sq1, int64_t sq2, int64_t sq3, int64_t sv1, int64_t sv2, int64_t sv3,
-        int64_t sb1, int64_t sb2, int64_t sb3, int64_t neqk1, int64_t rq3, float scale) {
+        int64_t sb1, int64_t sb2, int64_t sb3, int64_t neqk1, int64_t rq3, float scale, float * part, int64_t P) {
     const int warp_size = ggml_cuda_info().devices[ggml_cuda_get_device()].warp_size;
-    const int num_warps = 4;
+    const int num_warps = 16; // columns per block, divides every supported head size
     const dim3 grid_dims(H, n_seqs, (S_v + num_warps - 1) / num_warps);
     const dim3 block_dims(warp_size <= S_v ? warp_size : S_v, num_warps, 1);
     const uint3 neqk1_magic = init_fastdiv_values(neqk1);
@@ -615,8 +657,8 @@ static void launch_gated_delta_net_back(ggml_backend_cuda_context & ctx, ggml_te
     float *       out  = (float *) dst->data;
 
 #define GDN_BACK_LAUNCH(SV) \
-    gated_delta_net_back_cuda<SV, KDA><<<grid_dims, block_dims, 0, ctx.stream()>>>(q, k, v, g, b, s, grad, out, ckpt, seg_states, \
-        H, n_tokens, n_seqs, seg, n_seg, sq1, sq2, sq3, sv1, sv2, sv3, sb1, sb2, sb3, neqk1_magic, rq3_magic, scale)
+    gated_delta_net_back_cuda<SV, KDA, 16><<<grid_dims, block_dims, 0, ctx.stream()>>>(q, k, v, g, b, s, grad, out, ckpt, seg_states, \
+        H, n_tokens, n_seqs, seg, n_seg, sq1, sq2, sq3, sv1, sv2, sv3, sb1, sb2, sb3, neqk1_magic, rq3_magic, scale, part, P)
     switch (S_v) {
         case 16:  GDN_BACK_LAUNCH(16);  break;
         case 32:  GDN_BACK_LAUNCH(32);  break;
@@ -652,16 +694,33 @@ void ggml_cuda_op_gated_delta_net_back(ggml_backend_cuda_context & ctx, ggml_ten
     ggml_cuda_pool_alloc<float> ckpt(ctx.pool(), n_seqs * H * n_seg        * S_v * S_v);
     ggml_cuda_pool_alloc<float> seg_states(ctx.pool(), n_seqs * H * seg * S_v * S_v);
 
+    // the column sums of each block of a head into a slice of their own, added up afterwards, as long as the slices
+    // take at most a quarter of the free memory; otherwise the blocks add them up atomically
+    const int64_t n_v      = S_v * H * n_tokens * n_seqs;
+    const int64_t P        = 2 * n_v + (kda ? n_v : n_v / S_v) + n_v / S_v;
+    const int     n_slices = (int) ((S_v + 15) / 16);
+    size_t mem_free = 0, mem_total = 0;
+    CUDA_CHECK(cudaMemGetInfo(&mem_free, &mem_total));
+    const bool use_slices = (size_t) (n_slices * P) * sizeof(float) <= mem_free / 4;
+    ggml_cuda_pool_alloc<float> part(ctx.pool());
+    if (use_slices) {
+        part.alloc(n_slices * P);
+    }
+
     const int64_t fs = sizeof(float);
     if (kda) {
         launch_gated_delta_net_back<true>(ctx, dst, S_v, H, n_tokens, n_seqs, ckpt.get(), seg_states.get(), seg, n_seg,
             src_q->nb[1]/fs, src_q->nb[2]/fs, src_q->nb[3]/fs, src_v->nb[1]/fs, src_v->nb[2]/fs, src_v->nb[3]/fs,
             src_beta->nb[1]/fs, src_beta->nb[2]/fs, src_beta->nb[3]/fs, src_q->ne[1], n_seqs / src_q->ne[3],
-            1.0f / sqrtf((float) S_v));
+            1.0f / sqrtf((float) S_v), use_slices ? part.get() : nullptr, P);
     } else {
         launch_gated_delta_net_back<false>(ctx, dst, S_v, H, n_tokens, n_seqs, ckpt.get(), seg_states.get(), seg, n_seg,
             src_q->nb[1]/fs, src_q->nb[2]/fs, src_q->nb[3]/fs, src_v->nb[1]/fs, src_v->nb[2]/fs, src_v->nb[3]/fs,
             src_beta->nb[1]/fs, src_beta->nb[2]/fs, src_beta->nb[3]/fs, src_q->ne[1], n_seqs / src_q->ne[3],
-            1.0f / sqrtf((float) S_v));
+            1.0f / sqrtf((float) S_v), use_slices ? part.get() : nullptr, P);
+    }
+    if (use_slices) {
+        const int64_t n_blocks = std::min<int64_t>((P + 255) / 256, 65535);
+        gated_delta_net_back_reduce<<<(unsigned) n_blocks, 256, 0, ctx.stream()>>>(part.get(), (float *) dst->data, P, n_v, n_slices);
     }
 }

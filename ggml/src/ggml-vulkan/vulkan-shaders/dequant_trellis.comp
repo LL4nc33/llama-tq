@@ -1,0 +1,80 @@
+#version 450
+
+// Trellis blocks (vtq*_2, vtq*_2s, vtq*_3, vtq3_v8, ktq*_3s) to f16 for flash attention on a dequantized K/V copy, read
+// [HS, NH, KV, NS] and written [HS, KV, NH, NS] like dequant_tq.comp. One invocation per 128-sample block: the shift
+// register decode of ggml_trellis_decode_group, for ktq*_3s the inverse rotation (FWHT, then the signs), then the
+// outliers (ggml_trellis_outliers_apply).
+
+#include "dequant_head.glsl"
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout (binding = 0) readonly buffer A {A_TYPE data_a[];};
+layout (binding = 1) writeonly buffer D {D_TYPE data_b[];};
+layout (binding = 2) readonly buffer R {int data_rows[];};
+
+void main() {
+    const uint ib = gl_WorkGroupID.x * 256 + gl_LocalInvocationID.x;
+    if (ib >= p.nel / QUANT_K_TRELLIS) {
+        return;
+    }
+
+    const uint HS = p.M, NH = p.K, KVn = p.stride_a;
+    const uint e0 = ib * QUANT_K_TRELLIS;
+    const uint b_idx = (e0 % HS)
+                     + ((e0 / (HS * NH)) % KVn) * HS
+                     + ((e0 / HS) % NH) * (HS * KVn)
+                     + (e0 / (HS * NH * KVn)) * (HS * KVn * NH);
+    uint a_idx = ib;
+    if (p.stride_b != 0) {
+        const uint blocks_per_row = HS * NH / QUANT_K_TRELLIS;
+        const uint row = uint(data_rows[ib / blocks_per_row]);
+        if (row >= p.stride_b) {
+            for (uint j = 0; j < QUANT_K_TRELLIS; ++j) {
+                data_b[b_idx + j] = D_TYPE(0.0);
+            }
+            return;
+        }
+        a_idx = row * blocks_per_row + ib % blocks_per_row;
+    }
+
+    const uint K = TQ_TRELLIS_K, L = TQ_TRELLIS_L;
+    const uint kmask = (1u << K) - 1u, lmask = (1u << L) - 1u;
+    const float ds = float(data_a[a_idx].d) * float(TQ_TRELLIS_SCALE);
+    float v[QUANT_K_TRELLIS];
+    uint state = uint(data_a[a_idx].start_state) & lmask;
+    for (uint i = 0; i < QUANT_K_TRELLIS; ++i) {
+        const uint o = K * i;
+        uint bits = uint(data_a[a_idx].qs[o / 16]) >> (o % 16);
+        if (o % 16 + K > 16) {
+            bits |= uint(data_a[a_idx].qs[o / 16 + 1]) << (16 - o % 16);
+        }
+        state = ((state >> K) | ((bits & kmask) << (L - K))) & lmask;
+        v[i] = ds == 0.0 ? 0.0 : tq_trellis_code(state) * ds;
+    }
+#if defined(TQ_TRELLIS_ROT)
+    for (uint len = 1; len < QUANT_K_TRELLIS; len <<= 1) {
+        for (uint i = 0; i < QUANT_K_TRELLIS; i += len << 1) {
+            for (uint j = 0; j < len; ++j) {
+                const float a = v[i + j];
+                const float b = v[i + j + len];
+                v[i + j]       = a + b;
+                v[i + j + len] = a - b;
+            }
+        }
+    }
+    for (uint j = 0; j < QUANT_K_TRELLIS; ++j) {
+        v[j] *= float(TQ_TRELLIS_SCALE);
+        v[j] = ((TQ_KTQ_SIGNS128[j / 32] >> (j % 32)) & 1u) != 0u ? v[j] : -v[j];
+    }
+#endif
+#if TQ_TRELLIS_NOUT > 0
+    for (uint k = 0; k < TQ_TRELLIS_NOUT; ++k) {
+        const uint pos = (uint(data_a[a_idx].outlier_pos[k / 2]) >> (8u * (k % 2u))) & 0xFFu;
+        v[pos] = float(data_a[a_idx].outlier_val[k]);
+    }
+#endif
+    for (uint j = 0; j < QUANT_K_TRELLIS; ++j) {
+        data_b[b_idx + j] = D_TYPE(v[j]);
+    }
+}

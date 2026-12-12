@@ -16,6 +16,7 @@
 #include <cstring>
 #include <cstdint>
 #include <random>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -699,6 +700,7 @@ static int test_backends(const llm_arch target_arch, const size_t seed, const gg
 int main(int argc, char ** argv) {
     // FIXME these tests are disabled in the CI for macOS-latest-cmake-arm64 because they are segfaulting
     common_init();
+    ggml_backend_load_all(); // builds with dynamically loaded backends see no device otherwise
     std::random_device rd;
 
     llm_arch arch = LLM_ARCH_UNKNOWN;

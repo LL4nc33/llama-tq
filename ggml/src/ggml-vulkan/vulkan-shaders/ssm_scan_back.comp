@@ -1,0 +1,243 @@
+#version 450
+
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+// Backward pass of SSM_SCAN (GGML_OP_SSM_SCAN_BACK), the math of ggml_compute_forward_ssm_scan_back: per row (element
+// p of head h) and state element n, with D_t = softplus(dt_t[h]) and a_t = exp(D_t*A[h, n]), walking the tokens in
+// reverse with g = dL/ds_t, which starts as the gradient of the final state:
+//   g += dy_t*C_t;  dC_t += dy_t*s_t;  dB_t += g*x_t*D_t;  dx_t = D_t*sum_n g*B_t
+//   dD_t += x_t*sum_n g*B_t + sum_n A*g*a_t*s_{t-1};  dA += D_t*g*a_t*s_{t-1};  g = a_t*g
+// with ddt_t = dD_t*softplus'(dt_t); the gradient of the initial state is the last g.
+//
+// A subgroup holds one row, state element n in lane n % SG, register n / SG. A row recomputes its history from
+// checkpoints every seg tokens. A workgroup takes the rows of one group and sequence in batches of W, one batch after
+// another, the batches of a group spread over CH workgroups. The sums over rows (ddt, dA, dB, dC) go into a slice of
+// the scratch buffer that only this workgroup writes, in a fixed order; sum_slices.comp then adds the slices.
+
+layout(constant_id = 0) const uint R  = 4;  // state elements per lane
+layout(constant_id = 1) const uint W  = 4;  // rows (subgroups) per workgroup
+layout(constant_id = 2) const uint SG = 32; // subgroup size
+layout(constant_id = 3) const uint WG = 128; // W * SG
+
+layout(local_size_x_id = 3, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform Parameters {
+    uint nc; uint nr; uint nh; uint ng; uint nt; uint ns; uint seg; uint n_seg;
+    uint flags; // bit 0: one A per head, bits 1..: CH, the workgroups of a group and sequence
+    uint s_nb2; uint s_nb3; uint x_nb2; uint x_nb3;
+    uint b_nb1; uint b_nb2; uint b_nb3; uint c_nb1; uint c_nb2; uint c_nb3;
+    uint s_off; uint x_off; uint dt_off; uint a_off; uint b_off; uint c_off; uint ids_off; uint g_off; uint d_off;
+};
+
+layout(binding = 0) readonly buffer SBuf    { float data_s[];    };
+layout(binding = 1) readonly buffer XBuf    { float data_x[];    };
+layout(binding = 2) readonly buffer DtBuf   { float data_dt[];   };
+layout(binding = 3) readonly buffer ABuf    { float data_a[];    };
+layout(binding = 4) readonly buffer BBuf    { float data_b[];    };
+layout(binding = 5) readonly buffer CBuf    { float data_c[];    };
+layout(binding = 6) readonly buffer IdsBuf  { int   data_ids[];  };
+layout(binding = 7) readonly buffer GradBuf { float data_g[];    };
+layout(binding = 8) writeonly buffer DstBuf { float data_d[];    };
+layout(binding = 9)          buffer ScrBuf  { float data_scr[];  }; // row states, then the slices of the sums
+
+shared float sh_dB[W * R * SG];
+shared float sh_dC[W * R * SG];
+shared float sh_ddt[W];
+shared uint  sh_h[W];
+
+float softplus(float v)      { return v > 20.0 ? v : log(1.0 + exp(v)); }
+float softplus_grad(float v) { return v > 20.0 ? 1.0 : 1.0 / (1.0 + exp(-v)); }
+
+void main() {
+    const uint gh   = gl_WorkGroupID.x;
+    const uint i3   = gl_WorkGroupID.y;
+    const uint ch   = gl_WorkGroupID.z;
+    const uint warp = gl_SubgroupID;
+    const uint lane = gl_SubgroupInvocationID;
+    const uint tid  = gl_LocalInvocationIndex;
+
+    const bool scalar_A = (flags & 1u) != 0;
+    const uint CH   = flags >> 1;
+    const uint hpg  = nh / ng;
+    const uint ncA  = scalar_A ? 1 : nc;
+    const uint n_x  = nr * nh * nt * ns;
+    const uint n_dt = nh * nt * ns;
+    const uint n_A  = ncA * nh;
+    const uint n_B  = nc * ng * nt * ns;
+    const uint P    = n_dt + n_A + 2 * n_B; // one slice: ddt | dA | dB | dC
+
+    // scratch: the states of every subgroup slot, then the slices, one per workgroup index and sequence
+    const uint n_slot = ng * ns * CH * W;
+    const uint slot   = ((i3 * ng + gh) * CH + ch) * W + warp;
+    const uint ckpt   = slot * (n_seg + seg) * nc;
+    const uint segst  = ckpt + n_seg * nc;
+    const uint slice  = n_slot * (n_seg + seg) * nc + (ch * ns + i3) * P;
+
+    const uint rows_g = hpg * nr;
+
+    for (uint jb = ch * W; jb < rows_g; jb += CH * W) {
+        const uint j      = jb + warp;
+        const bool row_ok = j < rows_g;
+        const uint jj     = row_ok ? j : jb; // rows past the end repeat the first row of the batch and add nothing
+        const uint h      = gh * hpg + jj / nr;
+        const uint p      = jj % nr;
+        const uint ii     = p + h * nr;
+
+        float An[R];
+        bool  n_ok[R];
+        [[unroll]] for (uint r = 0; r < R; r++) {
+            const uint n = r * SG + lane;
+            n_ok[r] = n < nc;
+            An[r]   = scalar_A ? data_a[a_off + h] : (n_ok[r] ? data_a[a_off + h * nc + n] : 0.0);
+        }
+        const uint s0 = s_off + uint(data_ids[ids_off + i3]) * s_nb3 + h * s_nb2 + p * nc;
+
+        // forward: the state before every segment
+        float m[R];
+        [[unroll]] for (uint r = 0; r < R; r++) {
+            m[r] = n_ok[r] ? data_s[s0 + r * SG + lane] : 0.0;
+        }
+        for (uint t = 0; t < nt; t++) {
+            if (t % seg == 0) {
+                [[unroll]] for (uint r = 0; r < R; r++) {
+                    if (n_ok[r]) {
+                        data_scr[ckpt + (t / seg) * nc + r * SG + lane] = m[r];
+                    }
+                }
+            }
+            const float D    = softplus(data_dt[dt_off + (i3 * nt + t) * nh + h]);
+            const float x_dt = data_x[x_off + t * x_nb2 + i3 * x_nb3 + ii] * D;
+            const uint  bb   = b_off + gh * b_nb1 + t * b_nb2 + i3 * b_nb3;
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                if (n_ok[r]) {
+                    m[r] = m[r] * exp(D * An[r]) + data_b[bb + r * SG + lane] * x_dt;
+                }
+            }
+        }
+
+        float g[R], dA_acc[R];
+        [[unroll]] for (uint r = 0; r < R; r++) {
+            g[r]      = n_ok[r] ? data_g[g_off + n_x + (i3 * nh * nr + ii) * nc + r * SG + lane] : 0.0;
+            dA_acc[r] = 0.0;
+        }
+
+        for (int is = int(n_seg) - 1; is >= 0; is--) {
+            const uint t0 = uint(is) * seg;
+            const uint t1 = min(t0 + seg, nt);
+
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                m[r] = n_ok[r] ? data_scr[ckpt + uint(is) * nc + r * SG + lane] : 0.0;
+            }
+            for (uint t = t0; t < t1; t++) {
+                const float D    = softplus(data_dt[dt_off + (i3 * nt + t) * nh + h]);
+                const float x_dt = data_x[x_off + t * x_nb2 + i3 * x_nb3 + ii] * D;
+                const uint  bb   = b_off + gh * b_nb1 + t * b_nb2 + i3 * b_nb3;
+                [[unroll]] for (uint r = 0; r < R; r++) {
+                    if (n_ok[r]) {
+                        m[r] = m[r] * exp(D * An[r]) + data_b[bb + r * SG + lane] * x_dt;
+                        data_scr[segst + (t - t0) * nc + r * SG + lane] = m[r];
+                    }
+                }
+            }
+
+            for (int ti = int(t1) - 1; ti >= int(t0); ti--) {
+                const uint  t    = uint(ti);
+                const float dt_v = data_dt[dt_off + (i3 * nt + t) * nh + h];
+                const float D    = softplus(dt_v);
+                const float x    = data_x[x_off + t * x_nb2 + i3 * x_nb3 + ii];
+                const uint  bb   = b_off + gh * b_nb1 + t * b_nb2 + i3 * b_nb3;
+                const uint  cb   = c_off + gh * c_nb1 + t * c_nb2 + i3 * c_nb3;
+                const uint  iy   = ii + (t + i3 * nt) * nh * nr;
+                const float dy   = data_g[g_off + iy];
+
+                float gB = 0.0, gAs = 0.0;
+                [[unroll]] for (uint r = 0; r < R; r++) {
+                    const uint n = r * SG + lane;
+                    float dBn = 0.0, dCn = 0.0;
+                    if (n_ok[r]) {
+                        const float a     = exp(D * An[r]);
+                        const float s     = data_scr[segst + (t - t0) * nc + n];
+                        const float s_prv = t > t0 ? data_scr[segst + (t - t0 - 1) * nc + n] : data_scr[ckpt + uint(is) * nc + n];
+                        const float gn    = g[r] + dy * data_c[cb + n];
+                        const float gas   = gn * a * s_prv;
+                        dCn        = dy * s;
+                        dBn        = gn * x * D;
+                        gB        += gn * data_b[bb + n];
+                        gAs       += An[r] * gas;
+                        dA_acc[r] += D * gas;
+                        g[r]       = a * gn;
+                    }
+                    sh_dB[warp * R * SG + n] = row_ok ? dBn : 0.0;
+                    sh_dC[warp * R * SG + n] = row_ok ? dCn : 0.0;
+                }
+                gB  = subgroupAdd(gB);
+                gAs = subgroupAdd(gAs);
+                if (lane == 0) {
+                    if (row_ok) {
+                        data_d[d_off + iy] = D * gB;
+                    }
+                    sh_ddt[warp] = row_ok ? (x * gB + gAs) * softplus_grad(dt_v) : 0.0;
+                    sh_h[warp]   = h;
+                }
+                barrier();
+
+                // this workgroup's sums, rows of the batch in order
+                const uint ib = slice + n_dt + n_A + ((i3 * nt + t) * ng + gh) * nc;
+                for (uint n = tid; n < nc; n += WG) {
+                    float sb = 0.0, sc = 0.0;
+                    [[unroll]] for (uint w = 0; w < W; w++) {
+                        sb += sh_dB[w * R * SG + n];
+                        sc += sh_dC[w * R * SG + n];
+                    }
+                    data_scr[ib + n]       += sb;
+                    data_scr[ib + n_B + n] += sc;
+                }
+                if (tid == 0) {
+                    [[unroll]] for (uint w = 0; w < W; w++) {
+                        if (jb + w < rows_g) {
+                            data_scr[slice + (i3 * nt + t) * nh + sh_h[w]] += sh_ddt[w];
+                        }
+                    }
+                }
+                barrier();
+            }
+        }
+
+        if (row_ok) {
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                if (n_ok[r]) {
+                    data_d[d_off + n_x + n_dt + n_A + 2 * n_B + (i3 * nh * nr + ii) * nc + r * SG + lane] = g[r];
+                }
+            }
+        }
+        // dA of the rows of the batch, in order
+        if (scalar_A) {
+            float s = 0.0;
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                s += dA_acc[r];
+            }
+            s = subgroupAdd(s);
+            if (lane == 0) {
+                sh_dB[warp * R * SG] = row_ok ? s : 0.0;
+            }
+        } else {
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                sh_dB[warp * R * SG + r * SG + lane] = row_ok ? dA_acc[r] : 0.0;
+            }
+        }
+        if (lane == 0) {
+            sh_h[warp] = h;
+        }
+        barrier();
+        for (uint n = tid; n < ncA; n += WG) {
+            [[unroll]] for (uint w = 0; w < W; w++) {
+                if (jb + w < rows_g) {
+                    data_scr[slice + n_dt + sh_h[w] * ncA + n] += sh_dB[w * R * SG + n];
+                }
+            }
+        }
+        barrier();
+    }
+}

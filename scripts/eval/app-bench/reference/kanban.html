@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kanban (reference)</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  .board { display: flex; gap: 12px; }
+  .column { flex: 1; min-height: 300px; background: #eef; padding: 8px; border-radius: 6px; }
+  .card { background: #fff; border: 1px solid #99c; border-radius: 4px; padding: 6px; margin: 6px 0; cursor: grab; }
+</style>
+</head>
+<body>
+<form id="form">
+  <input id="new-title" placeholder="Title">
+  <textarea id="new-desc" placeholder="Description"></textarea>
+  <button id="add" type="button">Add</button>
+</form>
+<div class="board">
+  <div class="column" id="todo"><h2>To do</h2></div>
+  <div class="column" id="doing"><h2>Doing</h2></div>
+  <div class="column" id="done"><h2>Done</h2></div>
+</div>
+<script>
+const KEY = "kanban-cards";
+let cards = JSON.parse(localStorage.getItem(KEY) || "[]");
+
+function save() { localStorage.setItem(KEY, JSON.stringify(cards)); }
+function render() {
+  document.querySelectorAll(".card").forEach(el => el.remove());
+  for (const card of cards) {
+    const el = document.createElement("div");
+    el.className = "card"; el.draggable = true; el.dataset.id = card.id;
+    const title = document.createElement("strong"); title.textContent = card.title;
+    const desc = document.createElement("p"); desc.textContent = card.desc;
+    el.append(title, desc);
+    el.addEventListener("dragstart", e => e.dataTransfer.setData("text/plain", card.id));
+    document.getElementById(card.column).append(el);
+  }
+}
+for (const column of document.querySelectorAll(".column")) {
+  column.addEventListener("dragover", e => e.preventDefault());
+  column.addEventListener("drop", e => {
+    e.preventDefault();
+    const card = cards.find(c => c.id === e.dataTransfer.getData("text/plain"));
+    if (card) { card.column = column.id; save(); render(); }
+  });
+}
+document.getElementById("add").addEventListener("click", () => {
+  const title = document.getElementById("new-title"), desc = document.getElementById("new-desc");
+  if (!title.value.trim()) return;
+  cards.push({id: String(Date.now()), title: title.value.trim(), desc: desc.value.trim(), column: "todo"});
+  title.value = ""; desc.value = "";
+  save(); render();
+});
+render();
+</script>
+</body>
+</html>

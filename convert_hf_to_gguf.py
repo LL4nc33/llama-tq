@@ -5706,9 +5706,11 @@ class Qwen3_5MoeTextModel(_LinearAttentionVReorderBase):
     model_arch = gguf.MODEL_ARCH.QWEN35MOE
 
 
-@ModelBase.register("Qwen4ExpForConditionalGeneration", "Qwen4ExpForCausalLM")
+@ModelBase.register("Qwen4ExpForConditionalGeneration", "Qwen4ExpForCausalLM",
+                    "Qwen4MoeForConditionalGeneration", "Qwen4MoeForCausalLM",
+                    "Qwen4ForConditionalGeneration", "Qwen4ForCausalLM")
 class Qwen4ExpTextModel(_LinearAttentionVReorderBase):
-    """Qwen3.8-Flash-Next.
+    """Qwen3.8-Flash-Next and Qwen4.
 
     Shares the Qwen3.5 gated delta net and interleaved mrope, and adds hyper-connections
     in place of every layer norm, QSA sparse attention on the full attention layers and
@@ -5721,6 +5723,29 @@ class Qwen4ExpTextModel(_LinearAttentionVReorderBase):
 
     # the loader treats rope.dimension_sections as required; checkpoints may omit it
     _DEFAULT_MROPE_SECTION = [11, 11, 10, 0]
+
+    def set_vocab(self):
+        # Qwen4 has no tokenizer.json at the root: load the one in tokenizer-compat/
+        compat = self.dir_model / "tokenizer-compat"
+        if (self.dir_model / "tokenizer.json").is_file() or not (compat / "tokenizer.json").is_file():
+            super().set_vocab()
+            return
+        dir_model = self.dir_model
+        self.dir_model = compat
+        try:
+            super().set_vocab()
+        finally:
+            self.dir_model = dir_model
+
+    def get_vocab_base_pre(self, tokenizer) -> str:
+        res = super().get_vocab_base_pre(tokenizer)
+        # Qwen4 hashes like Qwen3.5 but is tiktoken-encoded (ignore_merges)
+        tokenizer_json = self.dir_model / "tokenizer.json"
+        if res == "qwen35" and tokenizer_json.is_file():
+            with open(tokenizer_json, encoding="utf-8") as f:
+                if json.load(f).get("model", {}).get("ignore_merges"):
+                    res = "qwen4"
+        return res
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -5759,11 +5784,11 @@ class Qwen4ExpTextModel(_LinearAttentionVReorderBase):
         ratio = hp["indexer_compress_ratio"]
         layer_types = hp["layer_types"]
         self.gguf_writer.add_attention_compress_ratios(
-            [ratio if layer_types[i] == "full_attention" else 0 for i in range(n_layer)]
+            [0 if layer_types[i] == "linear_attention" else ratio for i in range(n_layer)]
         )
 
         # ple_layer_ids is 1-based in the HF config; empty means there is no n-gram table
-        ple_layers = [i - 1 for i in hp.get("ple_layer_ids", [])]
+        ple_layers = [i - 1 for i in hp.get("ple_layer_ids") or []]
         if not ple_layers:
             return
         self.gguf_writer.add_ple_layers(ple_layers)
@@ -14557,7 +14582,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--outtype", type=str, choices=["f32", "f16", "bf16", "q8_0", "tq1_0", "tq2_0", "auto"], default="auto",
-        help="output format - use f32 for float32, f16 for float16, bf16 for bfloat16, q8_0 for Q8_0, tq1_0 or tq2_0 for ternary, and auto for the highest-fidelity 16-bit float type",
+        help="output format - use f32 for float32, f16 for float16, bf16 for bfloat16, q8_0 for Q8_0, tq1_0 or tq2_0 for ternary, and auto to preserve supported FP8 weights and otherwise select the highest-fidelity 16-bit float type",
     )
     parser.add_argument(
         "--bigendian", action="store_true",

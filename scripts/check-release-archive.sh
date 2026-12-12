@@ -27,6 +27,12 @@ for tool in llama-server llama-cli llama-bench llama-quantize llama-perplexity l
     [ -x "$bin/$tool" ] || err "missing $tool"
 done
 
+# the web UI is embedded into llama-server as a table of files; a build without the UI artifact has an empty table and
+# the server answers 404 on /
+if [ -x "$bin/llama-server" ] && ! grep -aq "_app/immutable/" "$bin/llama-server"; then
+    err "llama-server has no embedded web UI (was the UI built before the server?)"
+fi
+
 # libraries the user's system provides
 allowed='^(libc|libm|libdl|librt|libpthread|libstdc\+\+|libgcc_s|libgomp|libssl|libcrypto|ld-linux-x86-64|ld-linux-aarch64)\.so'
 case $kind in

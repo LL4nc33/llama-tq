@@ -1,27 +1,27 @@
 # Vulkan Backend
 
-`llama-tq` ships with the upstream `ggml-vulkan` backend enabled, plus a
-small Turing-specific tuning that narrows the Vulkan-vs-CUDA decode gap on `sm_75` hardware (by about a third on
-IQ2_XXS, see *Measured* below).
+`llama-tq` ships with the upstream `ggml-vulkan` backend, extended with the TurboQuant KV cache types and the ops
+of the models this fork adds (Qwen4).
 
 ## Status
 
 - **Standard quants** (Q4_K_M, IQ-types, F16, etc.): supported through the
   upstream shaders (the fork measured the models in the table below).
-- **TurboQuant KV cache** (all `ktq*` / `vtq*` types): **CUDA-only** (the CPU backend has only a slow
-  reference implementation); the Vulkan backend
-  has no kernels for these types. With a Vulkan build use the upstream KV types
-  (`q8_0`, `q4_0`). A GLSL port is planned for later, after the CUDA work (a multi-week effort).
+- **TurboQuant KV cache**: the codebook types (`ktq1_1`..`ktq4_1`, `vtq1_1`..`vtq4_1`) and the trellis types
+  (`vtq2`, `vtq3`, `vtq4`, `ktq2`, `ktq3`, `ktq4` and the `vtq*_2`/`vtq*_3` forms) run on Vulkan: the cache is quantized on the GPU
+  and flash attention reads it directly. The trellis encoder needs 64-bit floats in shaders (`shaderFloat64`, which
+  NVIDIA and AMD desktop drivers have). Accuracy matches CUDA on the same model and cache type.
+- **Qwen4 (sparse attention, hyper-connections)**: the indexer, the top-k mask and the hyper-connection ops have
+  Vulkan shaders. The folded gate activations of the gated delta net stay CUDA/CPU only; on Vulkan the model uses the
+  plain delta net op.
 - **Multi-GPU**: works through Vulkan device selection (`--main-gpu`,
   `--tensor-split`).
-- **Turing TG tuning**: `rm_kq=4` is enabled by default on `NVIDIA_TURING`
-  devices (sm_75 — RTX 2060/2070/2080 family). See *Tuning* below.
 
 ## When Vulkan helps
 
 | GPU class                  | CUDA vs Vulkan |
 |----------------------------|----------------|
-| **RTX 2060 (Turing)**      | measured: CUDA leads by 8-23 % on decode, prompt processing about equal (table below) |
+| **RTX 2060 (Turing)**      | measured: CUDA leads by 7-18 % on decode, Vulkan by 3-4 % on prompt processing (table below) |
 | Other NVIDIA generations   | not measured with this fork |
 | AMD, Intel Arc             | no CUDA path; Vulkan (or ROCm/SYCL) is the only GPU option |
 | Apple Silicon              | the Metal backend is usually the better choice |
@@ -32,21 +32,17 @@ for. TG on IQ-quants is memory-bandwidth-bound (~80% SoL); further closing
 the gap requires a DP4A MMVQ shader for IQ2 (sign-flip makes packed-int-dot
 non-trivial).
 
-## Measured (2026-05, 2x RTX 2060 12 GB, one GPU used)
+## Measured (2026-12, one RTX 2060 12 GB)
 
-LunarG SDK 1.4.313 + shaderc 2025.2, vulkan1.3 SPIR-V target, single GPU
-(`-mg 0 -fa 1`), `rm_kq=4` Turing default on:
+`llama-bench -fa 1`, 512-token prompt and 64 generated tokens, the same GPU and source tree for both backends:
 
-| Model                            | Test    | CUDA     | Vulkan   | Δ      |
-|----------------------------------|---------|----------|----------|--------|
-| Qwen3.6-35B-A3B-IQ2_XXS          | pp512   | 1160 t/s | 1185 t/s | **+2%** |
-| Qwen3.6-35B-A3B-IQ2_XXS          | tg128   | 80 t/s   | 62 t/s   | -23%    |
-| Gemma-4-26B-A4B-IQ4_XS           | tg128   | ~67 t/s  | 55 t/s   | -18%    |
-| Ministral-3-3B-Q4_K_M            | pp1024  | 4048 t/s | 3798 t/s | -6%     |
-| Ministral-3-3B-Q4_K_M            | tg128   | 114 t/s  | 105 t/s  | -8%     |
-
-Pre-tuning baseline on Qwen3.6-35B-A3B-IQ2_XXS tg128 was 51.5 t/s —
-the Turing `rm_kq=4` default closes about 37 % of the original CUDA gap (51.5 -> 62 t/s against 80 t/s).
+| Model                              | KV cache         | Test  | CUDA     | Vulkan   | Δ      |
+|------------------------------------|------------------|-------|----------|----------|--------|
+| Qwen3-4B-Instruct-2507 Q4_K_M      | f16              | pp512 | 2516 t/s | 2590 t/s | +3 %   |
+| Qwen3-4B-Instruct-2507 Q4_K_M      | f16              | tg64  | 95.3 t/s | 88.9 t/s | -7 %   |
+| Qwen4-35B-A3B UD-IQ2_XXS           | q8_0             | pp512 | 1064 t/s | 1106 t/s | +4 %   |
+| Qwen4-35B-A3B UD-IQ2_XXS           | q8_0             | tg64  | 66.0 t/s | 54.1 t/s | -18 %  |
+| Qwen4-35B-A3B UD-IQ2_XXS           | ktq4_1 / vtq4_1  | tg64  |          | 52.3 t/s |        |
 
 ## Build prerequisites
 
@@ -118,21 +114,19 @@ To restrict to one GPU:
 ./build-vulkan/bin/llama-bench -m model.gguf -ngl 99 -mg 0 -p 256 -n 64
 ```
 
-## Tuning (Turing-specific)
-
-| Env var                  | Default | Effect |
-|--------------------------|---------|--------|
-| `GGML_VK_TURING_RMKQ4`   | `1`     | Use `rm_kq=4` on Turing (rows-per-workgroup for K-/IQ-quants). +20% TG on IQ2_XXS, +5% on IQ4_XS, neutral elsewhere. Set to `0` to fall back to upstream's `rm_kq=2`. |
-| `GGML_VK_RM_KQ`          | (heur)  | Force a specific `rm_kq` value (1-8). For sweep benches. |
-| `GGML_VK_RM_IQ`          | (heur)  | Force a specific `rm_iq` value (1-16). For sweep benches. |
-
-The defaults work; the knobs exist for repro of A-B benches and for
-sites where the heuristic might not match the device.
-
 ## Caveats
 
-- The TurboQuant cache types (`ktq*`, `vtq*`) have no Vulkan kernels. If you
-  depend on aggressive KV quantisation for VRAM headroom, stay on CUDA.
+- Fine-tuning follows the losses of the CPU and CUDA and is about 1.23 times slower than CUDA on the same GPU; every
+  backward op runs on the GPU. Products with f32 operands (LoRA matrices, gradients) run in f32 since 2026-12-09; on
+  MoE models the first steps differed from the CPU by a few percent before that ([fine-tuning](finetune.md#known-issues)).
+- `-sm tensor` sums the partial results of the GPUs through host memory (since 2026-12-11; before, every sum went
+  through the generic copies of the scheduler). Qwen4-35B-A3B on two RTX 2060, prompt 512 / decoding: 920 / 44.8 t/s
+  against 820 to 1060 / 47.5 t/s with `-sm layer` (384 / 39.7 t/s before 2026-12-12, when the experts' outputs were
+  summed across the GPUs one by one; [tensor split](tensor-split.md)).
+- Matrix products with f16 or quantized weights use f16 (or 8-bit) activations, as CUDA does for f16 weights; products
+  of two f32 tensors run in f32. Before 2026-12-09 f32 products also rounded to f16 and lost values below about 6e-8,
+  and `tanh` lost small inputs; the small random Muse Spark model of `test-llama-archs` failed for both reasons and
+  passes now.
 - TG on IQ-quants is memory-bandwidth-bound at this point; further gains
   require a DP4A MMVQ shader for IQ2_XXS (sign-flip makes packed-int-dot
   non-trivial — see `mul_mat_vecq_funcs.glsl` for the IQ1_S/M reference).
@@ -142,9 +136,8 @@ sites where the heuristic might not match the device.
 
 ## Verified on
 
-- 2× RTX 2060 12 GB (Turing, sm_75) — primary test box
-- shaderc 2025.2 (LunarG SDK 1.4.313)
-- vulkan1.3 + SPIR-V 1.6
+- 2× RTX 2060 12 GB (Turing) — development machine: op tests, models, perplexity, fine-tuning
+- RTX 3060 (Ampere, rented cloud GPU) — op tests of the release build (2026-12-08)
+- LunarG SDK 1.4.363, vulkan1.3 + SPIR-V 1.6
 
-CUDA-vendor reports (Ada, Blackwell) and AMD/Intel reports welcome via
-GitHub issues.
+AMD and Intel GPUs are untested. Reports from them, and from other NVIDIA generations, are welcome as GitHub issues.

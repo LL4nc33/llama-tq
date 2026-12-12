@@ -52,6 +52,9 @@ static int next_power_of_2(int x) {
 // Two-stage top-k for wide rows: a global top-k element has at most k-1 larger
 // elements, so at most k-1 inside its own tile and tiling cannot drop a winner.
 #define TOPK_CAND  1024   // argsort_f32_i32_cuda_bitonic's row limit
+// the tile kernel finds its k candidates one block reduction after the other, so it only pays off for a
+// small k (sampling); a large k (the qwen4exp indexer picks 512 blocks) goes to the radix select instead
+#define TOPK_TILE_MAX_K 64
 
 // measured on H200 and A10G
 #define TOPK_BLOCK     256
@@ -122,7 +125,7 @@ static bool ggml_cuda_top_k_tiled(ggml_cuda_pool & pool, const float * src, int 
     const int tile   = ncols >= 65536 ? TOPK_TILE_WIDE : TOPK_TILE;
     const int ntiles = (ncols + tile - 1) / tile;
     const int ncand  = ntiles * k;
-    if (ncols <= TOPK_CAND || ncand > TOPK_CAND) {
+    if (ncols <= TOPK_CAND || ncand > TOPK_CAND || k > TOPK_TILE_MAX_K) {
         return false;
     }
 
@@ -145,9 +148,10 @@ static bool ggml_cuda_top_k_tiled(ggml_cuda_pool & pool, const float * src, int 
 
 #if defined(GGML_USE_HIP) || defined(GGML_CUDA_USE_CUB)
 
-// Radix select: four 8-bit histogram passes find the k-th largest key, then one pass gathers
-// every larger element and as many equal ones as are still needed. The result is the top-k set
-// in no particular order; ties at the boundary are taken in whatever order the atomics land.
+// Radix select: four 8-bit histogram passes find the k-th largest key, then the gather takes every larger element and
+// as many equal ones as are still needed. The gather is deterministic: each block owns a contiguous range of the row
+// and places its elements in column order after those of the blocks before it, so ties at the boundary go to the
+// lowest columns and every run (and every GPU of a split) picks the same set in the same order.
 static __device__ __forceinline__ uint32_t top_k_float_to_ordered(float value) {
     const uint32_t bits = __float_as_uint(value);
     const uint32_t mask = (uint32_t) (-(int32_t) (bits >> 31)) | 0x80000000U;
@@ -158,14 +162,12 @@ struct top_k_radix_state {
     uint32_t prefix;
     uint32_t prefix_mask;
     int rank;
-    int greater_count;
-    int equal_count;
 };
 
 static __global__ void top_k_radix_init(top_k_radix_state * states, int nrows, int k) {
     const int row = blockIdx.x * blockDim.x + threadIdx.x;
     if (row < nrows) {
-        states[row] = {0, 0, k, 0, 0};
+        states[row] = {0, 0, k};
     }
 }
 
@@ -236,11 +238,41 @@ static __global__ void top_k_radix_select(
     }
 }
 
-static __global__ void top_k_radix_reset_counters(top_k_radix_state * states, int nrows) {
-    const int row = blockIdx.x * blockDim.x + threadIdx.x;
-    if (row < nrows) {
-        states[row].greater_count = 0;
-        states[row].equal_count = 0;
+// elements above and equal to the k-th largest key in each block's range of a row
+template<int BLOCK_SIZE>
+static __global__ void top_k_radix_count(
+        const float * __restrict__ src,
+        const top_k_radix_state * __restrict__ states,
+        int2 * __restrict__ counts,
+        int ncols,
+        int range,
+        int blocks_per_row) {
+    const int row       = blockIdx.x / blocks_per_row;
+    const int row_block = blockIdx.x % blocks_per_row;
+    const float * row_src = src + (size_t) row * ncols;
+    const uint32_t prefix = states[row].prefix;
+
+    __shared__ int n_greater;
+    __shared__ int n_equal;
+    if (threadIdx.x == 0) {
+        n_greater = 0;
+        n_equal   = 0;
+    }
+    __syncthreads();
+
+    const int col_end = min(ncols, (row_block + 1) * range);
+    int g = 0;
+    int e = 0;
+    for (int col = row_block * range + threadIdx.x; col < col_end; col += BLOCK_SIZE) {
+        const uint32_t key = top_k_float_to_ordered(row_src[col]);
+        g += key > prefix;
+        e += key == prefix;
+    }
+    atomicAdd(&n_greater, g);
+    atomicAdd(&n_equal, e);
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        counts[blockIdx.x] = make_int2(n_greater, n_equal);
     }
 }
 
@@ -248,30 +280,66 @@ template<int BLOCK_SIZE>
 static __global__ void top_k_radix_gather(
         const float * __restrict__ src,
         int * __restrict__ dst,
-        top_k_radix_state * __restrict__ states,
+        const top_k_radix_state * __restrict__ states,
+        const int2 * __restrict__ counts,
         int ncols,
         int k,
+        int range,
         int blocks_per_row) {
-    const int row = blockIdx.x / blocks_per_row;
+    const int row       = blockIdx.x / blocks_per_row;
     const int row_block = blockIdx.x % blocks_per_row;
-    const int tid = threadIdx.x;
+    const int tid       = threadIdx.x;
     const float * row_src = src + (size_t) row * ncols;
     int * row_dst = dst + (size_t) row * k;
-    top_k_radix_state * state = &states[row];
+    const uint32_t prefix = states[row].prefix;
+    const int      rank   = states[row].rank; // equal elements still needed
 
-    for (int col = row_block * BLOCK_SIZE + tid;
-         col < ncols;
-         col += blocks_per_row * BLOCK_SIZE) {
-        const uint32_t key = top_k_float_to_ordered(row_src[col]);
-        if (key > state->prefix) {
-            const int pos = atomicAdd(&state->greater_count, 1);
-            row_dst[pos] = col;
-        } else if (key == state->prefix) {
-            const int pos = atomicAdd(&state->equal_count, 1);
-            if (pos < state->rank) {
-                row_dst[k - state->rank + pos] = col;
+    __shared__ int2 scan[BLOCK_SIZE];
+    __shared__ int2 base;
+    if (tid == 0) {
+        int2 b = make_int2(0, 0);
+        for (int i = 0; i < row_block; ++i) {
+            const int2 c = counts[row * blocks_per_row + i];
+            b.x += c.x;
+            b.y += c.y;
+        }
+        base = b;
+    }
+    __syncthreads();
+
+    const int col_begin = row_block * range;
+    const int col_end   = min(ncols, col_begin + range);
+    for (int col0 = col_begin; col0 < col_end; col0 += BLOCK_SIZE) {
+        const int col = col0 + tid;
+        const uint32_t key = col < col_end ? top_k_float_to_ordered(row_src[col]) : 0;
+        const int g = col < col_end && key >  prefix;
+        const int e = col < col_end && key == prefix;
+
+        // inclusive scan of (g, e) over the block in column order
+        scan[tid] = make_int2(g, e);
+        __syncthreads();
+        for (int offset = 1; offset < BLOCK_SIZE; offset <<= 1) {
+            const int2 other = tid >= offset ? scan[tid - offset] : make_int2(0, 0);
+            __syncthreads();
+            scan[tid].x += other.x;
+            scan[tid].y += other.y;
+            __syncthreads();
+        }
+        const int2 incl = scan[tid];
+        const int2 b    = base;
+        if (g) {
+            row_dst[b.x + incl.x - 1] = col;
+        } else if (e) {
+            const int pos = b.y + incl.y - 1;
+            if (pos < rank) {
+                row_dst[k - rank + pos] = col;
             }
         }
+        __syncthreads();
+        if (tid == BLOCK_SIZE - 1) {
+            base = make_int2(b.x + incl.x, b.y + incl.y);
+        }
+        __syncthreads();
     }
 }
 
@@ -299,11 +367,13 @@ static void top_k_radix_cuda(
             <<<nrows, BLOCK_SIZE, 0, stream>>>(histograms, states, blocks_per_row, shift);
     }
 
-    top_k_radix_reset_counters
-        <<<(nrows + BLOCK_SIZE - 1) / BLOCK_SIZE, BLOCK_SIZE, 0, stream>>>(states, nrows);
+    // contiguous ranges of whole blocks of threads, one per block of the row
+    const int range = ((ncols + blocks_per_row - 1) / blocks_per_row + BLOCK_SIZE - 1) / BLOCK_SIZE * BLOCK_SIZE;
+    ggml_cuda_pool_alloc<int2> counts_alloc(pool, (size_t) nrows * blocks_per_row);
+    top_k_radix_count<BLOCK_SIZE>
+        <<<row_grid, BLOCK_SIZE, 0, stream>>>(src, states, counts_alloc.get(), ncols, range, blocks_per_row);
     top_k_radix_gather<BLOCK_SIZE>
-        <<<row_grid, BLOCK_SIZE, 0, stream>>>(
-            src, dst, states, ncols, k, blocks_per_row);
+        <<<row_grid, BLOCK_SIZE, 0, stream>>>(src, dst, states, counts_alloc.get(), ncols, k, range, blocks_per_row);
 }
 
 #endif // defined(GGML_USE_HIP) || defined(GGML_CUDA_USE_CUB)

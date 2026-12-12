@@ -6,7 +6,7 @@
 // Two passes without atomics on dK/dV: rows_kernel (one warp per query row) computes L, D and dQ;
 // keys_kernel (one warp per key row) computes dK and dV from them.
 
-#define FATTN_BACK_MAX_CHUNKS 8 // head sizes up to 8*WARP_SIZE = 256
+#define FATTN_BACK_MAX_CHUNKS 18 // head sizes up to 18*WARP_SIZE = 576 (Gemma 4: 512, MLA: 576/512)
 #define FATTN_BACK_WARPS      4
 
 struct fattn_back_params {
@@ -486,7 +486,7 @@ bool ggml_cuda_flash_attn_back_supported(const ggml_tensor * dst) {
         k->ne[0] <= FATTN_BACK_MAX_CHUNKS*WARP_SIZE && v->ne[0] <= FATTN_BACK_MAX_CHUNKS*WARP_SIZE &&
         q->nb[0] == sizeof(float) && k->nb[0] == ggml_type_size(k->type) && v->nb[0] == ggml_type_size(v->type) &&
         (!mask || (mask->type == GGML_TYPE_F16 && ggml_is_contiguous(mask))) &&
-        ggml_is_contiguous(dst->src[6]) && dst->src[5]->nb[0] == sizeof(float);
+        ggml_is_contiguous(dst->src[6]) && dst->src[5]->type == GGML_TYPE_F32 && ggml_is_contiguous(dst->src[5]);
 }
 
 void ggml_cuda_op_flash_attn_back(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {

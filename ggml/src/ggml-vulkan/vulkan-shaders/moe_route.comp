@@ -1,0 +1,52 @@
+#version 450
+
+// Groups the routing pairs (token t, slot e) of a MUL_MAT_ID by expert for its gradients: table[k] is where the pairs of
+// expert k start, table[n_expert] their total, and table[n_expert + 1 + j] the pairs, as t*n_used + e, in the order of
+// the tokens. One workgroup; each thread counts and lists the pairs of its experts, so the order is deterministic.
+
+#include "moe_grad_head.glsl"
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(binding = 0) readonly buffer Ids   { int  data_ids[];   };
+layout(binding = 1) writeonly buffer Table { uint data_table[]; };
+
+shared uint counts[MAX_EXPERTS];
+
+void main() {
+    const uint tid = gl_LocalInvocationID.x;
+    const uint N   = p.n_used * p.n_tokens;
+
+    for (uint k = tid; k < p.n_expert; k += 256) {
+        uint n = 0;
+        for (uint t = 0; t < p.n_tokens; t++) {
+            for (uint e = 0; e < p.n_used; e++) {
+                n += data_ids[p.ids_off + t*p.ids_s1 + e] == int(k) ? 1 : 0;
+            }
+        }
+        counts[k] = n;
+    }
+    barrier();
+    if (tid == 0) {
+        uint off = 0;
+        for (uint k = 0; k < p.n_expert; k++) {
+            const uint n = counts[k];
+            counts[k] = off;
+            data_table[k] = off;
+            off += n;
+        }
+        data_table[p.n_expert] = off;
+    }
+    barrier();
+    for (uint k = tid; k < p.n_expert; k += 256) {
+        uint off = counts[k];
+        for (uint t = 0; t < p.n_tokens; t++) {
+            for (uint e = 0; e < p.n_used; e++) {
+                if (data_ids[p.ids_off + t*p.ids_s1 + e] == int(k)) {
+                    data_table[p.n_expert + 1 + off] = t*p.n_used + e;
+                    off++;
+                }
+            }
+        }
+    }
+}

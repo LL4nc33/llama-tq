@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Todo (reference)</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  li.done span { text-decoration: line-through; color: #888; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<input id="new-todo" placeholder="What needs to be done?">
+<ul id="todo-list"></ul>
+<button id="filter-all">All</button> <button id="filter-active">Active</button> <button id="filter-done">Done</button>
+<p>Open: <span id="count">0</span></p>
+<script>
+const items = [];
+let filter = "all";
+
+function render() {
+  const list = document.getElementById("todo-list");
+  list.innerHTML = "";
+  items.forEach(item => {
+    const li = document.createElement("li"), box = document.createElement("input"), text = document.createElement("span");
+    box.type = "checkbox"; box.checked = item.done;
+    box.addEventListener("change", () => { item.done = box.checked; render(); });
+    text.textContent = item.text;
+    li.className = item.done ? "done" : "";
+    if ((filter === "active" && item.done) || (filter === "done" && !item.done)) li.classList.add("hidden");
+    li.append(box, text);
+    list.append(li);
+  });
+  document.getElementById("count").textContent = items.filter(i => !i.done).length;
+}
+document.getElementById("new-todo").addEventListener("keydown", e => {
+  if (e.key !== "Enter" || !e.target.value.trim()) return;
+  items.push({text: e.target.value.trim(), done: false});
+  e.target.value = "";
+  render();
+});
+for (const name of ["all", "active", "done"]) {
+  document.getElementById("filter-" + name).addEventListener("click", () => { filter = name; render(); });
+}
+render();
+</script>
+</body>
+</html>

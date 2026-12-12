@@ -1,0 +1,145 @@
+#version 450
+
+// The element-wise steps of the flash attention backward in matrix products (flash_attn_back_gemm in
+// ggml-vulkan.cpp), for a block of R query rows from q0 of sequence iq3; S and dP hold [query head h][row i][key j]:
+//   MODE_PROW (a workgroup per row i and query head h): the scores S_ij (scale, softcap, mask, ALiBi) become
+//     P_ij = exp(S_ij - L_i) in place, with L the logsumexp including the sink; L, D = dO_i . O_i and the row's share
+//     -exp(sink - L) D of dSinks are stored
+//   MODE_DS (a thread per element): dP_ij becomes dS_ij = P_ij (dP_ij - D_i) scale (1 - t^2 with softcap, t recovered
+//     from P: s = log p + L, t = (s - mask) / softcap)
+
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_control_flow_attributes : require
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout (push_constant) uniform parameter {
+    uint KV; uint R; uint rows; uint q0; uint iq3; uint HQ; uint N; uint DV;
+    uint m1; uint m2; uint m3; uint mne;  // mask ne[2] | mask ne[3] << 14 | has mask << 28 | has sinks << 29
+    uint s_off; uint dp_off; uint ld_off; uint sh_off;
+    float scale_qk; float scale; float softcap; float max_bias;
+} p;
+
+layout (binding = 0) readonly buffer M     { float16_t data_m[];     };
+layout (binding = 1) readonly buffer Sinks { float     data_sinks[]; };
+layout (binding = 2) readonly buffer O     { float     data_o[];     };
+layout (binding = 3) readonly buffer Dg    { float     data_d[];     };
+layout (binding = 4)          buffer Scr   { float     data_scr[];   };
+
+const float NEG_INF = uintBitsToFloat(0xFF800000u);
+
+bool has_mask()  { return ((p.mne >> 28) & 1u) != 0; }
+bool has_sinks() { return ((p.mne >> 29) & 1u) != 0; }
+
+float slope(uint h) {
+    if (p.max_bias <= 0.0) {
+        return 1.0;
+    }
+    const uint nhl2 = 1u << uint(floor(log2(float(p.HQ))));
+    const float m0 = exp2(-p.max_bias / float(nhl2));
+    const float m1 = exp2(-(p.max_bias / 2.0) / float(nhl2));
+    return h < nhl2 ? pow(m0, float(h + 1)) : pow(m1, float(2 * (h - nhl2) + 1));
+}
+
+float mask_value(uint iq1, uint h, uint j, float sl) {
+    if (!has_mask()) {
+        return 0.0;
+    }
+    const uint mne2 = p.mne & 0x3FFFu, mne3 = (p.mne >> 14) & 0x3FFFu;
+    return sl * float(data_m[iq1 * p.m1 + (h % mne2) * p.m2 + (p.iq3 % mne3) * p.m3 + j]);
+}
+
+#if defined(MODE_PROW)
+shared float sh[256];
+
+float block_reduce(float v, const bool is_max) {
+    const uint t = gl_LocalInvocationID.x;
+    barrier();
+    sh[t] = v;
+    barrier();
+    [[unroll]] for (uint s = 128; s > 0; s >>= 1) {
+        if (t < s) {
+            sh[t] = is_max ? max(sh[t], sh[t + s]) : sh[t] + sh[t + s];
+        }
+        barrier();
+    }
+    return sh[0];
+}
+
+void main() {
+    const uint i = gl_WorkGroupID.x;
+    const uint h = gl_WorkGroupID.y;
+    const uint t = gl_LocalInvocationID.x;
+    const uint iq1 = p.q0 + i;
+    const uint srow = p.s_off + (h * p.R + i) * p.KV;
+    const float sl = slope(h);
+    const float sink = has_sinks() ? data_sinks[h] : NEG_INF;
+
+    float Mx = sink;
+    for (uint j = t; j < p.KV; j += 256) {
+        const float mv = mask_value(iq1, h, j, sl);
+        float s = NEG_INF;
+        if (mv != NEG_INF) {
+            s = data_scr[srow + j] * p.scale_qk;
+            if (p.softcap != 0.0) {
+                s = p.softcap * tanh(s);
+            }
+            s += mv;
+        }
+        data_scr[srow + j] = s;
+        Mx = max(Mx, s);
+    }
+    Mx = block_reduce(Mx, true);
+    float sum = 0.0;
+    for (uint j = t; j < p.KV; j += 256) {
+        const float s = data_scr[srow + j];
+        sum += s == NEG_INF ? 0.0 : exp(s - Mx);
+    }
+    sum = block_reduce(sum, false);
+    if (has_sinks() && Mx != NEG_INF) {
+        sum += exp(sink - Mx);
+    }
+    const float L = Mx == NEG_INF ? NEG_INF : Mx + log(sum);
+    for (uint j = t; j < p.KV; j += 256) {
+        const float s = data_scr[srow + j];
+        data_scr[srow + j] = L == NEG_INF || s == NEG_INF ? 0.0 : exp(s - L);
+    }
+
+    // o and d have the layout of the forward output [DV, HQ, N, SEQ]
+    const uint ob = h * p.DV + iq1 * p.DV * p.HQ + p.iq3 * p.DV * p.HQ * p.N;
+    float Dp = 0.0;
+    for (uint e = t; e < p.DV; e += 256) {
+        Dp += data_o[ob + e] * data_d[ob + e];
+    }
+    const float D = block_reduce(Dp, false);
+    if (t == 0) {
+        data_scr[p.ld_off + h * p.R + i]            = L;
+        data_scr[p.ld_off + p.R * p.HQ + h * p.R + i] = D;
+        data_scr[p.sh_off + (p.iq3 * p.HQ + h) * p.N + iq1] = has_sinks() && L != NEG_INF ? -exp(sink - L) * D : 0.0;
+    }
+}
+#else // MODE_DS
+void main() {
+    const uint idx = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * gl_NumWorkGroups.x * 256;
+    if (idx >= p.KV * p.R * p.HQ) {
+        return;
+    }
+    const uint j = idx % p.KV;
+    const uint i = (idx / p.KV) % p.R;
+    const uint h = idx / (p.KV * p.R);
+    if (i >= p.rows) {
+        return;
+    }
+    const float pr = data_scr[p.s_off + idx];
+    float g = 0.0;
+    if (pr > 0.0) {
+        g = pr * (data_scr[p.dp_off + idx] - data_scr[p.ld_off + p.R * p.HQ + h * p.R + i]) * p.scale;
+        if (p.softcap != 0.0) {
+            const float mv = mask_value(p.q0 + i, h, j, slope(h));
+            const float tt = (log(pr) + data_scr[p.ld_off + h * p.R + i] - mv) / p.softcap;
+            g *= 1.0 - tt * tt;
+        }
+    }
+    data_scr[p.dp_off + idx] = g;
+}
+#endif

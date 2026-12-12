@@ -468,6 +468,14 @@ public:
     // when several cells share that position, the one with the highest index wins
     // return LLAMA_TOKEN_NULL if the sequence has no cell at or before p
     // note: used by n-gram input embeddings to recover the tokens preceding a ubatch
+    // (position, cell) pairs of a sequence, ordered by position
+    const std::set<std::pair<llama_pos, uint32_t>> & seq_pos_get(llama_seq_id seq_id) const {
+        assert(seq_id >= 0);
+        assert(seq_id < LLAMA_MAX_SEQ);
+
+        return seq_pos[seq_id];
+    }
+
     llama_token seq_pos_tok_le(llama_seq_id seq_id, llama_pos p) const {
         assert(seq_id >= 0);
         assert(seq_id < LLAMA_MAX_SEQ);

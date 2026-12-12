@@ -1,0 +1,33 @@
+name: UI
+
+# Builds Llama Chat whenever it or the server tests change; the release builds use the same reusable workflow.
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [
+      '.github/workflows/ui.yml',
+      '.github/workflows/ui-build.yml',
+      'ui/**',
+      'scripts/ui-assets.cmake'
+    ]
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: [
+      '.github/workflows/ui.yml',
+      '.github/workflows/ui-build.yml',
+      'ui/**',
+      'scripts/ui-assets.cmake'
+    ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  ui-build:
+    name: Build static output
+    uses: ./.github/workflows/ui-build.yml

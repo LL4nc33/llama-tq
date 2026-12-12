@@ -13,6 +13,7 @@
 #include <map>
 #include <random>
 #include <string>
+#include <set>
 #include <vector>
 
 struct ggml_opt_dataset {
@@ -1121,6 +1122,28 @@ void ggml_opt_alloc(ggml_opt_context_t opt_ctx, bool backward) {
         }
         if (backend) {
             ggml_backend_sched_set_tensor_backend(opt_ctx->backend_sched, opt_ctx->labels, backend);
+
+            // the loss, the accuracy counts and the gradient of the outputs read the dense outputs and labels: computed
+            // anywhere else (with the layers on several GPUs the scheduler put them on the first one), each evaluation
+            // copied outputs, labels and the outputs' gradient between the devices (3 x 508 MB for a vocabulary of
+            // 248320 and 512 tokens). They go to the same backend, every node from these results back to the outputs
+            // and the labels.
+            std::vector<ggml_tensor *> stack = { opt_ctx->loss, opt_ctx->pred, opt_ctx->ncorrect, opt_ctx->nlabeled };
+            if (graph->grads) {
+                stack.push_back(ggml_graph_get_grad(graph, opt_ctx->outputs));
+            }
+            std::set<const ggml_tensor *> seen;
+            while (!stack.empty()) {
+                ggml_tensor * t = stack.back();
+                stack.pop_back();
+                if (!t || t == opt_ctx->outputs || t == opt_ctx->labels || t->op == GGML_OP_NONE || !seen.insert(t).second) {
+                    continue;
+                }
+                ggml_backend_sched_set_tensor_backend(opt_ctx->backend_sched, t, backend);
+                for (int i = 0; i < GGML_MAX_SRC; ++i) {
+                    stack.push_back(t->src[i]);
+                }
+            }
         }
     }
 

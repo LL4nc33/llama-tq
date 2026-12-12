@@ -173,6 +173,13 @@ public:
 
     uint32_t get_size()     const;
     uint32_t get_n_stream() const;
+    uint32_t get_n_seq_max() const;
+
+    // the whole K tensor of a layer, all streams and cells, for caches that keep extra rows next to the keys
+    ggml_tensor * get_k_storage(int32_t il) const;
+
+    // the stream that holds a sequence's cells
+    uint32_t get_stream(llama_seq_id seq_id) const;
 
     bool get_has_shift() const;
 

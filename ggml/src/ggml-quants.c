@@ -67,6 +67,44 @@ void quantize_row_q1_0_ref(const float * GGML_RESTRICT x, block_q1_0 * GGML_REST
     }
 }
 
+void quantize_row_q2_0_ref(const float * GGML_RESTRICT x, block_q2_0 * GGML_RESTRICT y, int64_t k) {
+    static const int qk = QK2_0;
+
+    assert(k % qk == 0);
+
+    const int nb = k / qk;
+
+    for (int i = 0; i < nb; i++) {
+        // Compute scale as max absolute value in the block
+        float amax = 0.0f;
+        for (int j = 0; j < qk; j++) {
+            const float a = fabsf(x[i*qk + j]);
+            if (a > amax) amax = a;
+        }
+        const float d = amax;
+        const float id = d > 0.0f ? 1.0f / d : 0.0f;
+
+        y[i].d = GGML_FP32_TO_FP16(d);
+
+        // Clear quant bytes
+        for (int j = 0; j < qk / 4; ++j) {
+            y[i].qs[j] = 0;
+        }
+
+        // Encode 2-bit values: round(w/d) clamped to [-1, 2], then add 1
+        // 00 (-1) = -scale, 01 (0) = 0, 10 (+1) = +scale, 11 (+2) = 2*scale
+        for (int j = 0; j < qk; ++j) {
+            const float w = x[i*qk + j];
+            int q = (int)roundf(w * id) + 1;
+            if (q < 0) q = 0;
+            if (q > 3) q = 3;
+            const int byte_index = j / 4;
+            const int bit_offset = (j % 4) * 2;
+            y[i].qs[byte_index] |= ((uint8_t)q << bit_offset);
+        }
+    }
+}
+
 // reference implementation for deterministic creation of model files
 void quantize_row_q4_0_ref(const float * GGML_RESTRICT x, block_q4_0 * GGML_RESTRICT y, int64_t k) {
     static const int qk = QK4_0;
@@ -374,6 +412,12 @@ void quantize_row_nvfp4_ref(const float * GGML_RESTRICT x, block_nvfp4 * GGML_RE
     }
 }
 
+void quantize_row_f8_e4m3_ref(const float * GGML_RESTRICT x, ggml_fp8_e4m3_t * GGML_RESTRICT y, int64_t k) {
+    for (int64_t i = 0; i < k; ++i) {
+        y[i].bits = ggml_fp32_to_f8_e4m3(x[i]);
+    }
+}
+
 void dequantize_row_q1_0(const block_q1_0 * GGML_RESTRICT x, float * GGML_RESTRICT y, int64_t k) {
     static const int qk = QK1_0;
 
@@ -390,6 +434,26 @@ void dequantize_row_q1_0(const block_q1_0 * GGML_RESTRICT x, float * GGML_RESTRI
             const int bit_offset = j % 8;
             const uint8_t bit = (x[i].qs[byte_index] >> bit_offset) & 1;
             y[i*qk + j] = bit ? d : neg_d;
+        }
+    }
+}
+
+void dequantize_row_q2_0(const block_q2_0 * GGML_RESTRICT x, float * GGML_RESTRICT y, int64_t k) {
+    static const int qk = QK2_0;
+
+    assert(k % qk == 0);
+
+    const int nb = k / qk;
+
+    for (int i = 0; i < nb; i++) {
+        const float d = GGML_FP16_TO_FP32(x[i].d);
+
+        for (int j = 0; j < qk; ++j) {
+            const int byte_index = j / 4;
+            const int bit_offset = (j % 4) * 2;
+            const uint8_t q = (x[i].qs[byte_index] >> bit_offset) & 0x03;
+            // 00=-1, 01=0, 10=+1, 11=+2
+            y[i*qk + j] = ((int)q - 1) * d;
         }
     }
 }
@@ -546,6 +610,12 @@ void dequantize_row_nvfp4(const block_nvfp4 * GGML_RESTRICT x, float * GGML_REST
                 yb[j + qk_sub/2] = v1*d;
             }
         }
+    }
+}
+
+void dequantize_row_f8_e4m3(const ggml_fp8_e4m3_t * GGML_RESTRICT x, float * GGML_RESTRICT y, int64_t k) {
+    for (int64_t i = 0; i < k; ++i) {
+        y[i] = ggml_f8_e4m3_to_fp32(x[i].bits);
     }
 }
 
@@ -2048,6 +2118,21 @@ size_t quantize_q1_0(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst, 
     return nrow * row_size;
 }
 
+size_t quantize_q2_0(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst, int64_t nrow, int64_t n_per_row, const float * quant_weights) {
+    if (!quant_weights) {
+        quantize_row_q2_0_ref(src, dst, (int64_t)nrow*n_per_row);
+        return nrow * ggml_row_size(GGML_TYPE_Q2_0, n_per_row);
+    }
+    size_t row_size = ggml_row_size(GGML_TYPE_Q2_0, n_per_row);
+    char * qrow = (char *)dst;
+    for (int64_t row = 0; row < nrow; ++row) {
+        quantize_row_q2_0_ref(src, (block_q2_0*)qrow, n_per_row);
+        src += n_per_row;
+        qrow += row_size;
+    }
+    return nrow * row_size;
+}
+
 // ====================== PQ2_0 (2-bit, group 128) ======================
 // Codes 0..3 decode to {-1, 0, +1, +2} * d with d = max|x| of the block.
 // Exactly ternary input (values in {-d, 0, +d}) round-trips losslessly.
@@ -2402,6 +2487,12 @@ size_t quantize_nvfp4(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst,
     GGML_UNUSED(quant_weights);
     quantize_row_nvfp4_ref(src, dst, (int64_t)nrow*n_per_row);
     return nrow * ggml_row_size(GGML_TYPE_NVFP4, n_per_row);
+}
+
+size_t quantize_f8_e4m3(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst, int64_t nrow, int64_t n_per_row, const float * quant_weights) {
+    GGML_UNUSED(quant_weights);
+    quantize_row_f8_e4m3_ref(src, dst, (int64_t)nrow*n_per_row);
+    return nrow * ggml_row_size(GGML_TYPE_F8_E4M3, n_per_row);
 }
 
 // ====================== Ternary (de)-quantization (BitNet b1.58 and TriLMs)
@@ -5583,6 +5674,10 @@ bool ggml_validate_row_data(enum ggml_type type, const void * data, size_t nbyte
             {
                 VALIDATE_ROW_DATA_D_F16_IMPL(block_q1_0, data, nb);
             } break;
+        case GGML_TYPE_Q2_0:
+            {
+                VALIDATE_ROW_DATA_D_F16_IMPL(block_q2_0, data, nb);
+            } break;
         case GGML_TYPE_PQ2_0:
             {
                 VALIDATE_ROW_DATA_D_F16_IMPL(block_pq2_0, data, nb);
@@ -5617,9 +5712,19 @@ bool ggml_validate_row_data(enum ggml_type type, const void * data, size_t nbyte
             } break;
         case GGML_TYPE_NVFP4:
             {
-                // UE4M3 scales are uint8_t — all byte values are valid
+                // TODO: validate each unsigned E4M3 scale; NaN encodings and scales with the sign bit set are invalid.
                 GGML_UNUSED(data);
                 GGML_UNUSED(nb);
+            } break;
+        case GGML_TYPE_F8_E4M3:
+            {
+                const ggml_fp8_e4m3_t * q = (const ggml_fp8_e4m3_t *) data;
+                for (size_t i = 0; i < nb; ++i) {
+                    if ((q[i].bits & 0x7F) == 0x7F) {
+                        fprintf(stderr, "%s: found NaN at index %zu in row of %zu F8_E4M3 values\n", __func__, i, nb);
+                        return false;
+                    }
+                }
             } break;
         case GGML_TYPE_Q2_K:
             {
@@ -6478,11 +6583,37 @@ static void ktq_trellis_dequantize_block(ggml_half d, uint16_t start_state, cons
     ggml_trellis_outliers_apply(outlier_pos, (const ggml_fp16_t *) outlier_val, VTQ_OUTLIER_K, y);
 }
 
+// the sign pattern of every KTQ{K}_3S block (kktq_sign_bits(kktq_derive_seed(0), sb, QK_VTQ_TRELLIS)), a constant: the
+// decoder reads it from here instead of 128 Philox evaluations per row, the encoder computes it and checks it. Its
+// first QK_KTQ bits are the sign bits the encoder writes into every KTQ{K}_1 block.
+static const uint8_t ktq_trellis_sb[QK_VTQ_TRELLIS / 8] = {
+    0xA5, 0x79, 0x0A, 0x1F, 0xD1, 0x81, 0xF4, 0x48, 0xFC, 0xC5, 0xC2, 0x2A, 0x88, 0x0A, 0x98, 0x55,
+};
+
+const uint8_t * ggml_ktq_signs(void) {
+    return ktq_trellis_sb;
+}
+
+const float * ggml_tq_codebook(enum ggml_type type) {
+    switch (type) {
+        case GGML_TYPE_KTQ1_1: return PQ_CODEBOOK_1BIT;
+        case GGML_TYPE_KTQ2_1: return PQ_CODEBOOK_2BIT;
+        case GGML_TYPE_KTQ3_1: return PQ_CODEBOOK_3BIT;
+        case GGML_TYPE_KTQ4_1: return PQ_CODEBOOK_4BIT;
+        case GGML_TYPE_VTQ1_1: return VTQ_CODEBOOK_1BIT;
+        case GGML_TYPE_VTQ2_1: return VTQ_CODEBOOK_2BIT;
+        case GGML_TYPE_VTQ3_1: return VTQ_CODEBOOK_3BIT;
+        case GGML_TYPE_VTQ4_1: return VTQ_CODEBOOK_4BIT;
+        default:               return NULL;
+    }
+}
+
 #define KTQ_TRELLIS_ROW_IMPL(name, bits)                                                                       \
 void quantize_row_##name##_ref(const float * GGML_RESTRICT x, block_##name * GGML_RESTRICT y, int64_t k) {    \
     assert(k % QK_VTQ_TRELLIS == 0);                                                                           \
     uint8_t sb[QK_VTQ_TRELLIS / 8];                                                                            \
     kktq_sign_bits(kktq_derive_seed(0), sb, QK_VTQ_TRELLIS);                                                   \
+    GGML_ASSERT(memcmp(sb, ktq_trellis_sb, sizeof(sb)) == 0);                                                  \
     for (int64_t i = 0; i < k / QK_VTQ_TRELLIS; i++) {                                                         \
         ktq_trellis_quantize_block(x + i * QK_VTQ_TRELLIS, sb, bits, &y[i].d, &y[i].start_state, y[i].qs,      \
                                    y[i].outlier_pos, y[i].outlier_val);                                        \
@@ -6490,11 +6621,9 @@ void quantize_row_##name##_ref(const float * GGML_RESTRICT x, block_##name * GGM
 }                                                                                                              \
 void dequantize_row_##name(const block_##name * GGML_RESTRICT x, float * GGML_RESTRICT y, int64_t k) {        \
     assert(k % QK_VTQ_TRELLIS == 0);                                                                           \
-    uint8_t sb[QK_VTQ_TRELLIS / 8];                                                                            \
-    kktq_sign_bits(kktq_derive_seed(0), sb, QK_VTQ_TRELLIS);                                                   \
     for (int64_t i = 0; i < k / QK_VTQ_TRELLIS; i++) {                                                         \
         ktq_trellis_dequantize_block(x[i].d, x[i].start_state, x[i].qs, x[i].outlier_pos, x[i].outlier_val,    \
-                                     sb, bits, y + i * QK_VTQ_TRELLIS);                                        \
+                                     ktq_trellis_sb, bits, y + i * QK_VTQ_TRELLIS);                            \
     }                                                                                                          \
 }
 

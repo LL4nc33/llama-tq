@@ -200,65 +200,27 @@ That requires `JSON.stringify` when formatted to message content:
 
 ## Web UI
 
-The project includes a web-based user interface for interacting with `llama-server`. It supports both single-model (`MODEL` mode) and multi-model (`ROUTER` mode) operation.
+The server embeds Llama Chat, the chat app of upstream llama.cpp, from `ui/apps/chat` (SvelteKit). Its sources, design
+and development setup are described in [`ui/apps/chat/README.md`](../../ui/apps/chat/README.md).
 
-The SvelteKit-based Web UI is introduced in this PR: https://github.com/ggml-org/llama.cpp/pull/14839
+### Building it into llama-server
 
-### Features
-
--   **Chat interface** with streaming responses
--   **Multi-model support** (ROUTER mode) - switch between models, auto-load on selection
--   **Modality validation** - ensures selected model supports conversation's attachments (images, audio)
--   **Conversation management** - branching, regeneration, editing with history preservation
--   **Attachment support** - images, audio, PDFs (with vision/text fallback)
--   **Configurable parameters** - temperature, top_p, etc. synced with server defaults
--   **Dark/light theme**
-
-### Tech Stack
-
--   **SvelteKit** - frontend framework with Svelte 5 runes for reactive state
--   **TailwindCSS** + **shadcn-svelte** - styling and UI components
--   **Vite** - build tooling
--   **IndexedDB** (Dexie) - local storage for conversations
--   **LocalStorage** - user settings persistence
-
-### Architecture
-
-The WebUI follows a layered architecture:
-
-```
-Routes → Components → Hooks → Stores → Services → Storage/API
-```
-
--   **Stores** - reactive state management (`chatStore`, `conversationsStore`, `modelsStore`, `serverStore`, `settingsStore`)
--   **Services** - stateless API/database communication (`ChatService`, `ModelsService`, `PropsService`, `DatabaseService`)
--   **Hooks** - reusable logic (`useModelChangeValidation`, `useProcessingState`)
-
-For detailed architecture diagrams, see [`tools/server/webui/docs/`](webui/docs/):
-
--   `high-level-architecture.mmd` - full architecture with all modules
--   `high-level-architecture-simplified.mmd` - simplified overview
--   `data-flow-simplified-model-mode.mmd` - data flow for single-model mode
--   `data-flow-simplified-router-mode.mmd` - data flow for multi-model mode
--   `flows/*.mmd` - detailed per-domain flows (chat, conversations, models, etc.)
-
-### Development
+`scripts/ui-assets.cmake` embeds `ui/apps/chat/dist` when it exists. Build it with Node.js 24:
 
 ```sh
-# make sure you have Node.js installed
-cd tools/server/webui
-npm i
-
-# run dev server (with hot reload)
-npm run dev
-
-# run tests
-npm run test
-
-# build production bundle
-npm run build
+cd ui/apps/chat
+npm ci
+VITE_PUBLIC_APP_NAME=llama-tq npm run build
 ```
 
-After `public/index.html` has been generated, rebuild `llama-server` as described in the [build](#build) section to include the updated UI.
+Then configure and build `llama-server` as usual. `-DLLAMA_BUILD_UI=ON` runs the npm build from CMake instead. Without a
+`dist` the server builds without a UI and warns; the release archives have it built in (`.github/workflows/ui-build.yml`).
+llama-tq never downloads a prebuilt UI (`LLAMA_USE_PREBUILT_UI` is off).
 
-**Note:** The Vite dev server automatically proxies API requests to `http://localhost:8080`. Make sure `llama-server` is running on that port during development.
+### Server endpoints the UI uses
+
+- `/v1/stream`, `/v1/streams/lookup`: a chat completion sent with an `X-Conversation-Id` header keeps generating when the
+  connection drops; the UI reattaches and replays the buffered events (`server-stream.cpp`).
+- `/models/sse`: the model's state (`loading`, `loaded`, `sleeping`, `unloaded`) for a single-model server, also while
+  the model loads.
+- `/tools`: answers 403 when the built-in tools are off, which the UI reads as a plain chat.

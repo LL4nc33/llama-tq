@@ -4,11 +4,17 @@
 #include "ggml-trellis.h"
 #include "ggml.h"
 
+#include <assert.h>
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdbool.h>
+#if defined(__GNUC__) && defined(__x86_64__) && !defined(_MSC_VER) && !defined(GGML_TRELLIS_NO_AVX2)
+#    include <immintrin.h>
+#    define GGML_TRELLIS_AVX2 1
+#endif
 
 // MSVC's <stdatomic.h> requires /experimental:c11atomics which our CI
 // doesn't enable. Fall back to Interlocked* for the small set of atomic
@@ -77,6 +83,10 @@ static void fill_table(void) {
 }
 
 const float * ggml_trellis_table(void) {
+    // ready: a plain load, so that the decoders of many threads do not write the shared state on every call
+    if (GGML_TRELLIS_ATOMIC_LOAD(&g_table_state) == 2) {
+        return g_table;
+    }
     int expected = 0;
     if (GGML_TRELLIS_ATOMIC_CAS(&g_table_state, &expected, 1)) {
         fill_table();
@@ -103,20 +113,11 @@ static inline void write_bits_le(uint8_t * qs, int bit_offset, uint32_t value, i
     }
 }
 
-static inline uint32_t read_bits_le(const uint8_t * qs, int qs_bytes, int bit_offset, int K) {
-    int byte = bit_offset >> 3;
-    int shift = bit_offset & 7;
-    uint32_t b0 = (byte     < qs_bytes) ? qs[byte]     : 0u;
-    uint32_t b1 = (byte + 1 < qs_bytes) ? qs[byte + 1] : 0u;
-    uint32_t b2 = (byte + 2 < qs_bytes) ? qs[byte + 2] : 0u;
-    uint32_t w = b0 | (b1 << 8) | (b2 << 16);
-    return (w >> shift) & ((1u << K) - 1u);
-}
-
 // --- Decoder: iterative shift register ---
 void ggml_trellis_decode_group(
     uint16_t start_state, int K, int L, float d, const uint8_t * qs, float * y) {
     const int N = GGML_TRELLIS_QK_GROUP;
+    assert(K >= 1 && K <= 8); // one byte refills the bit buffer
     const int qs_bytes = (N * K + 7) / 8;
     const float cb_scale = 1.0f / sqrtf((float)N);
     const float * table = ggml_trellis_table();
@@ -128,9 +129,21 @@ void ggml_trellis_decode_group(
         return;
     }
 
+    // code i is bits i*K .. i*K+K-1 of qs (little-endian bit order, as the encoder writes them), read through a
+    // bit buffer that is refilled one byte at a time
     uint32_t state = (uint32_t)start_state & Lmask;
+    uint32_t buf   = 0;
+    int      nbuf  = 0;
+    int      pos   = 0;
     for (int i = 0; i < N; i++) {
-        uint32_t bits = read_bits_le(qs, qs_bytes, i * K, K) & Kmask;
+        if (nbuf < K) {
+            buf  |= (uint32_t)(pos < qs_bytes ? qs[pos] : 0u) << nbuf;
+            pos  += 1;
+            nbuf += 8;
+        }
+        const uint32_t bits = buf & Kmask;
+        buf  >>= K;
+        nbuf  -= K;
         state = ((state >> K) | (bits << (L - K))) & Lmask;
         y[i] = table[state] * cb_scale * d;
     }
@@ -206,6 +219,88 @@ static uint32_t trellis_viterbi_forward(const float * xn, const float * code, fl
     return best_s;
 }
 
+#if defined(GGML_TRELLIS_AVX2)
+// The forward DP of trellis_viterbi_forward with eight butterflies per vector, the same float operations in the same
+// order, so the results are identical. A state s = (g << K) | e costs fma(x - code[s], x - code[s], m[s & (NG-1)]).
+// One vector holds the butterflies g = j*S8 + c (j = 0..7, S8 = NG/8) of one c: their predecessors
+// (g*NE + e) & (NG-1) are the same for all eight (NE >= 8) or alternate between two values NG/2 apart (NE = 4), so
+// they are one or two broadcasts, and the eight results are stored together. m is kept in the order
+// M[c*8 + j] = m[j*S8 + c], the backtrack in bt[step*NG + c*8 + j], the codes in codeT[(c*NE + e)*8 + j].
+__attribute__((target("avx2,fma")))
+static uint32_t trellis_viterbi_forward_avx2(const float * xn, const float * code, float * M_cur, float * M_next,
+                                             uint8_t * bt, int K, uint32_t NG, float * codeT) {
+    const uint32_t NE = 1u << K;
+    const uint32_t S8 = NG / 8;
+    int s8_shift = 0; // S8 is a power of two: index arithmetic by shifts
+    while ((1u << s8_shift) < S8) {
+        s8_shift++;
+    }
+    for (uint32_t c = 0; c < S8; c++) {
+        for (uint32_t e = 0; e < NE; e++) {
+            for (uint32_t j = 0; j < 8; j++) {
+                codeT[(c * NE + e) * 8 + j] = code[((j * S8 + c) << K) | e];
+            }
+        }
+    }
+    float    best   = FLT_MAX;
+    uint32_t best_s = 0;
+    for (int step = 1; step <= GGML_TRELLIS_QK_GROUP; step++) {
+        const __m256 xi   = _mm256_set1_ps(xn[step - 1]);
+        const bool   last = step == GGML_TRELLIS_QK_GROUP;
+        for (uint32_t c = 0; c < S8; c++) {
+            __m256  gbest = _mm256_set1_ps(FLT_MAX);
+            __m256i gidx  = _mm256_setzero_si256();
+            for (uint32_t e = 0; e < NE; e++) {
+                const uint32_t i0 = (c * NE + e) & (NG - 1);
+                __m256 mp = _mm256_broadcast_ss(M_cur + (i0 & (S8 - 1)) * 8 + (i0 >> s8_shift));
+                if (NE == 4) {
+                    const uint32_t i1 = i0 + NG / 2;
+                    mp = _mm256_blend_ps(mp, _mm256_broadcast_ss(M_cur + (i1 & (S8 - 1)) * 8 + (i1 >> s8_shift)), 0xAA);
+                }
+                const __m256 diff = _mm256_sub_ps(xi, _mm256_loadu_ps(codeT + (c * NE + e) * 8));
+                const __m256 cost = _mm256_fmadd_ps(diff, diff, mp);
+                const __m256 lt   = _mm256_cmp_ps(cost, gbest, _CMP_LT_OQ);
+                gbest = _mm256_blendv_ps(gbest, cost, lt);
+                gidx  = _mm256_blendv_epi8(gidx, _mm256_set1_epi32((int) e), _mm256_castps_si256(lt));
+            }
+            if (!last) {
+                _mm256_storeu_ps(M_next + c * 8, gbest);
+                // the eight indices (< 16) as bytes
+                const __m256i p16 = _mm256_packus_epi32(gidx, gidx);
+                const __m256i p8  = _mm256_packus_epi16(p16, p16);
+                const uint32_t lo = (uint32_t) _mm_cvtsi128_si32(_mm256_castsi256_si128(p8));
+                const uint32_t hi = (uint32_t) _mm_cvtsi128_si32(_mm256_extracti128_si256(p8, 1));
+                memcpy(bt + step * NG + c * 8,     &lo, 4);
+                memcpy(bt + step * NG + c * 8 + 4, &hi, 4);
+            } else {
+                float    vb[8];
+                uint32_t vi[8];
+                _mm256_storeu_ps(vb, gbest);
+                _mm256_storeu_si256((__m256i *) vi, gidx);
+                for (uint32_t j = 0; j < 8; j++) {
+                    const uint32_t s = ((j * S8 + c) << K) | vi[j];
+                    if (vb[j] < best || (vb[j] == best && s < best_s)) {
+                        best   = vb[j];
+                        best_s = s;
+                    }
+                }
+            }
+        }
+        float * tmp = M_cur; M_cur = M_next; M_next = tmp;
+    }
+    return best_s;
+}
+
+static bool trellis_has_avx2(void) {
+    static int has = -1;
+    if (has < 0) {
+        __builtin_cpu_init();
+        has = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+    }
+    return has != 0;
+}
+#endif
+
 void ggml_trellis_encode_group(
     const float * x, int K, int L,
     uint16_t * out_start_state, float * out_d, uint8_t * qs) {
@@ -247,7 +342,21 @@ void ggml_trellis_encode_group(
     for (uint32_t g = 0; g < NG; g++) m_cur[g] = 0.0f;
     memset(bt, 0, NG);
 
-    const uint32_t best_s = trellis_viterbi_forward(xn, code, m_cur, m_next, bt, K, NG);
+    uint32_t best_s;
+    bool     bt_by_vector = false; // bt in the order of trellis_viterbi_forward_avx2
+#if defined(GGML_TRELLIS_AVX2)
+    // all of m and the first row of bt are zero at the start, so their order needs no initialization of its own
+    float * codeT = NULL;
+    if ((NE == 4 || NE == 8 || NE == 16) && NG % 8 == 0 && trellis_has_avx2() &&
+        (codeT = (float *) malloc((size_t) S * sizeof(float))) != NULL) {
+        best_s = trellis_viterbi_forward_avx2(xn, code, m_cur, m_next, bt, K, NG, codeT);
+        bt_by_vector = true;
+        free(codeT);
+    } else
+#endif
+    {
+        best_s = trellis_viterbi_forward(xn, code, m_cur, m_next, bt, K, NG);
+    }
 
     // backtrack: the predecessor of state st is (g << K) | e with g the low L-K bits of st
     uint32_t states[N + 1];
@@ -255,7 +364,7 @@ void ggml_trellis_encode_group(
     states[N] = st;
     for (int step = N - 1; step >= 0; step--) {
         const uint32_t g = st & (NG - 1);
-        st = (g << K) | bt[step * NG + g];
+        st = (g << K) | bt[step * NG + (bt_by_vector ? (g % (NG / 8)) * 8 + g / (NG / 8) : g)];
         states[step] = st;
     }
 

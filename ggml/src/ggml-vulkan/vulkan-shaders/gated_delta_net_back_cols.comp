@@ -1,0 +1,220 @@
+#version 450
+
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+// Backward pass of the gated delta net (GGML_OP_GATED_DELTA_NET_BACK), the algorithm of gated_delta_net_back.comp
+// with the layout of the CUDA kernel: each column j of the state M = S^T evolves on its own, so a subgroup holds one
+// column (row i in lane i % SG, register i / SG) and recomputes its history: first a forward pass that stores the
+// column at the start of every segment, then per segment, in reverse, the column after each token, both in the
+// scratch buffer. Sums over the rows of a column are subgroup adds, no barrier.
+//
+// A workgroup holds NC adjacent columns, so a head has S_V / NC workgroups. Only dq, dk, dg and dbeta sum over the
+// columns: per token the subgroups of a workgroup add them up in shared memory, and the workgroup writes its sum into
+// its own slice of the scratch buffer; gated_delta_net_back_reduce.comp then adds the slices of a head in a fixed
+// order, so the result does not depend on the scheduling. dv belongs to one column and is written here.
+
+layout(constant_id = 0) const uint S_V = 128;
+layout(constant_id = 1) const uint KDA = 0;
+layout(constant_id = 2) const uint NC  = 16;  // columns per workgroup, one subgroup each
+layout(constant_id = 3) const uint SG  = 32;  // subgroup size, divides S_V
+layout(constant_id = 4) const uint WG  = 512; // NC * SG
+
+const uint R    = S_V / SG;
+const uint N_CB = S_V / NC; // workgroups per head
+
+layout(local_size_x_id = 4, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform Parameters {
+    uint H; uint n_tokens; uint n_seqs; uint seg; uint n_seg;
+    uint sq1; uint sq2; uint sq3;
+    uint sv1; uint sv2; uint sv3;
+    uint sb1; uint sb2; uint sb3;
+    uint neq1; uint rq3;
+    float scale;
+    uint q_off; uint k_off; uint v_off; uint g_off; uint b_off; uint s_off; uint gr_off; uint d_off;
+};
+
+layout(binding = 0) readonly buffer QBuf    { float data_q[];    };
+layout(binding = 1) readonly buffer KBuf    { float data_k[];    };
+layout(binding = 2) readonly buffer VBuf    { float data_v[];    };
+layout(binding = 3) readonly buffer GBuf    { float data_g[];    };
+layout(binding = 4) readonly buffer BetaBuf { float data_beta[]; };
+layout(binding = 5) readonly buffer SBuf    { float data_s[];    };
+layout(binding = 6) readonly buffer GradBuf { float data_grad[]; };
+layout(binding = 7)          buffer DstBuf  { float data_dst[];  };
+layout(binding = 8)          buffer ScrBuf  { float data_scr[];  }; // checkpoints, states of a segment, partial sums
+
+shared float sh_dq[NC * S_V];
+shared float sh_dk[NC * S_V];
+shared float sh_da[KDA != 0 ? NC * S_V : 1];
+shared float sh_s[2 * NC];
+
+void main() {
+    const uint h    = gl_WorkGroupID.x;
+    const uint sq   = gl_WorkGroupID.y;
+    const uint cb   = gl_WorkGroupID.z;
+    const uint sgid = gl_SubgroupID;
+    const uint lane = gl_SubgroupInvocationID;
+    const uint tid  = gl_LocalInvocationIndex;
+    const uint col  = cb * NC + sgid;
+
+    const uint iq1  = h % neq1;
+    const uint iq3  = sq / rq3;
+    const uint SS   = S_V * S_V;
+    const uint n_v  = S_V * H * n_tokens * n_seqs;
+    const uint n_g  = KDA != 0 ? n_v : n_v / S_V;
+    const uint n_b  = n_v / S_V;
+    const uint head = sq * H + h;
+
+    const uint out_dv = d_off + 2 * n_v;
+
+    // scratch: checkpoints [head][n_seg][S_V][S_V], states of a segment [head][seg][S_V][S_V], then per workgroup of
+    // a head the partial sums [cb][dq n_v | dk n_v | dg n_g | db n_b]
+    const uint ckpt  = head * n_seg * SS + col * S_V + lane;
+    const uint segst = n_seqs * H * n_seg * SS + head * seg * SS + col * S_V + lane;
+    const uint part  = n_seqs * H * (n_seg + seg) * SS + cb * (2 * n_v + n_g + n_b);
+
+    float m[R];  // the running column / the column after token t
+    float dm[R]; // gradient of the column
+    float p[R];  // the column before token t
+    float a[R];
+    float kr[R];
+
+    #define LOAD_GATE(t) { \
+        const uint gb = sq * sb3 + (t) * sb2 + h * sb1; \
+        if (KDA != 0) { \
+            [[unroll]] for (uint r = 0; r < R; r++) { a[r] = exp(data_g[g_off + gb * S_V + r * SG + lane]); } \
+        } else { \
+            const float av = exp(data_g[g_off + gb]); \
+            [[unroll]] for (uint r = 0; r < R; r++) { a[r] = av; } \
+        } }
+    // one forward step of this column: m := a*m + k*d with d = beta*(v_col - dot(a*m, k))
+    #define STEP(t) { \
+        const uint kb = k_off + iq3 * sq3 + (t) * sq2 + iq1 * sq1; \
+        const float b = data_beta[b_off + sq * sb3 + (t) * sb2 + h * sb1]; \
+        LOAD_GATE(t); \
+        float s = 0.0; \
+        [[unroll]] for (uint r = 0; r < R; r++) { kr[r] = data_k[kb + r * SG + lane]; m[r] *= a[r]; s += m[r] * kr[r]; } \
+        s = subgroupAdd(s); \
+        const float d = b * (data_v[v_off + sq * sv3 + (t) * sv2 + h * sv1 + col] - s); \
+        [[unroll]] for (uint r = 0; r < R; r++) { m[r] += kr[r] * d; } }
+
+    [[unroll]] for (uint r = 0; r < R; r++) {
+        m[r] = data_s[s_off + head * SS + col * S_V + r * SG + lane];
+    }
+    for (uint t = 0; t < n_tokens; t++) {
+        if (t % seg == 0) {
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                data_scr[ckpt + (t / seg) * SS + r * SG] = m[r];
+            }
+        }
+        STEP(t);
+    }
+    [[unroll]] for (uint r = 0; r < R; r++) {
+        dm[r] = data_grad[gr_off + n_v + head * SS + col * S_V + r * SG + lane];
+    }
+
+    for (int is = int(n_seg) - 1; is >= 0; is--) {
+        const uint t0 = uint(is) * seg;
+        const uint t1 = min(t0 + seg, n_tokens);
+
+        [[unroll]] for (uint r = 0; r < R; r++) {
+            m[r] = data_scr[ckpt + uint(is) * SS + r * SG];
+        }
+        for (uint t = t0; t < t1; t++) {
+            STEP(t);
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                data_scr[segst + (t - t0) * SS + r * SG] = m[r];
+            }
+        }
+
+        for (int ti = int(t1) - 1; ti >= int(t0); ti--) {
+            const uint t  = uint(ti);
+            const uint qb = q_off + iq3 * sq3 + t * sq2 + iq1 * sq1;
+            const uint kb = k_off + iq3 * sq3 + t * sq2 + iq1 * sq1;
+            const uint gb = sq * sb3 + t * sb2 + h * sb1;
+            const float b  = data_beta[b_off + gb];
+            const float vj = data_v[v_off + sq * sv3 + t * sv2 + h * sv1 + col];
+            const uint io  = ((sq * n_tokens + t) * H + h) * S_V;
+            const float doj = data_grad[gr_off + io + col];
+            LOAD_GATE(t);
+
+            float u = 0.0;
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                m[r]  = data_scr[segst + (t - t0) * SS + r * SG];
+                p[r]  = t > t0 ? data_scr[segst + (t - t0 - 1) * SS + r * SG] : data_scr[ckpt + uint(is) * SS + r * SG];
+                kr[r] = data_k[kb + r * SG + lane];
+                u += a[r] * p[r] * kr[r];
+            }
+            u = subgroupAdd(u);
+            const float d  = b * (vj - u);
+            const float cj = scale * doj;
+
+            // output: dM += c*do_j*q, dq += c*do_j*M
+            float dd = 0.0;
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                sh_dq[sgid * S_V + r * SG + lane] = cj * m[r];
+                dm[r] += cj * data_q[qb + r * SG + lane];
+                dd += dm[r] * kr[r];
+            }
+            dd = subgroupAdd(dd);
+            if (lane == 0) {
+                data_dst[out_dv + io + col] = b * dd;
+            }
+            const float du = -b * dd;
+
+            float da_sum = 0.0;
+            [[unroll]] for (uint r = 0; r < R; r++) {
+                sh_dk[sgid * S_V + r * SG + lane] = d * dm[r] + du * a[r] * p[r];
+                dm[r] += du * kr[r];
+                const float dai = dm[r] * p[r];
+                if (KDA != 0) {
+                    sh_da[sgid * S_V + r * SG + lane] = dai;
+                } else {
+                    da_sum += dai;
+                }
+                dm[r] *= a[r];
+            }
+            if (KDA == 0) {
+                da_sum = subgroupAdd(da_sum);
+            }
+            if (lane == 0) {
+                sh_s[sgid]      = da_sum;
+                sh_s[NC + sgid] = dd * (vj - u);
+            }
+            barrier();
+
+            // the sums over the columns of this workgroup, in a fixed order
+            for (uint i = tid; i < S_V; i += WG) {
+                float dq = 0.0, dk = 0.0, da = 0.0;
+                [[unroll]] for (uint c = 0; c < NC; c++) {
+                    dq += sh_dq[c * S_V + i];
+                    dk += sh_dk[c * S_V + i];
+                    if (KDA != 0) {
+                        da += sh_da[c * S_V + i];
+                    }
+                }
+                data_scr[part + io + i]       = dq;
+                data_scr[part + n_v + io + i] = dk;
+                if (KDA != 0) {
+                    data_scr[part + 2 * n_v + io + i] = da * exp(data_g[g_off + gb * S_V + i]);
+                }
+            }
+            if (tid == 0) {
+                float da = 0.0, db = 0.0;
+                [[unroll]] for (uint c = 0; c < NC; c++) {
+                    da += sh_s[c];
+                    db += sh_s[NC + c];
+                }
+                const uint ih = (sq * n_tokens + t) * H + h;
+                if (KDA == 0) {
+                    data_scr[part + 2 * n_v + ih] = da * exp(data_g[g_off + gb]);
+                }
+                data_scr[part + 2 * n_v + n_g + ih] = db;
+            }
+            barrier();
+        }
+    }
+}

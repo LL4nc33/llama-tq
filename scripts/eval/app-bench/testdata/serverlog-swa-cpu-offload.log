@@ -1,0 +1,17 @@
+load_tensors: offloaded 20/31 layers to GPU
+load_tensors:   CPU_Mapped model buffer size =  6148.00 MiB
+load_tensors:        CUDA0 model buffer size = 10762.95 MiB
+llama_context: n_ctx         = 2048
+llama_kv_cache_iswa: creating non-SWA KV cache, size = 2048 cells
+llama_kv_cache:      CUDA0 KV buffer size =     8.50 MiB
+llama_kv_cache:        CPU KV buffer size =    12.75 MiB
+llama_kv_cache: size =   21.25 MiB (  2048 cells,   5 layers,  1/1 seqs), K (q8_0):   10.62 MiB, V (q8_0):   10.62 MiB
+llama_kv_cache_iswa: creating     SWA KV cache, size = 1536 cells
+llama_kv_cache:      CUDA0 KV buffer size =    89.25 MiB
+llama_kv_cache:        CPU KV buffer size =    70.12 MiB
+llama_kv_cache: size =  159.38 MiB (  1536 cells,  25 layers,  1/1 seqs), K (q8_0):   79.69 MiB, V (q8_0):   79.69 MiB
+sched_reserve:      CUDA0 compute buffer size =   178.95 MiB
+sched_reserve:  CUDA_Host compute buffer size =    30.21 MiB
+sched_reserve:      CUDA0 compute buffer size =   178.95 MiB
+sched_reserve:  CUDA_Host compute buffer size =    30.21 MiB
+main: server is listening on http://127.0.0.1:8899

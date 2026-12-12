@@ -1,0 +1,25 @@
+#version 450
+
+// grad_b[c, e_b, t] = sum over the slots e with e mod n_used_b == e_b of Y[c, t*n_used + e]
+
+#include "moe_grad_head.glsl"
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(binding = 0) readonly buffer Y  { float data_y[]; };
+layout(binding = 1) writeonly buffer D { float data_d[]; };
+
+void main() {
+    const uint n = p.D_in * p.n_used_b * p.n_tokens;
+    const uint stride = gl_NumWorkGroups.x * 256;
+    for (uint idx = gl_GlobalInvocationID.x; idx < n; idx += stride) {
+        const uint c  = idx % p.D_in;
+        const uint eb = (idx / p.D_in) % p.n_used_b;
+        const uint t  = idx / (p.D_in * p.n_used_b);
+        float s = 0.0;
+        for (uint e = eb; e < p.n_used; e += p.n_used_b) {
+            s += data_y[c + (t * p.n_used + e) * p.D_in];
+        }
+        data_d[p.d_off + c + eb * p.b_s1 + t * p.b_s2] = s;
+    }
+}

@@ -264,7 +264,9 @@ std::pair<ggml_tensor *, ggml_tensor *> llm_build_delta_net_base::build_delta_ne
         ggml_tensor * o_ch = ggml_add(ctx0, attn_inter, v_attn);
         cb(o_ch, "dnet_add_ch_attn_out", il);
 
-        v = ggml_set_inplace(ctx0, v, o_ch, v->nb[1], v->nb[2], v->nb[3], chunk * v->nb[2]);
+        // a training graph needs the gradient through this write, which an in-place set does not have
+        v = cparams.training ? ggml_set(ctx0, v, o_ch, v->nb[1], v->nb[2], v->nb[3], chunk * v->nb[2])
+                             : ggml_set_inplace(ctx0, v, o_ch, v->nb[1], v->nb[2], v->nb[3], chunk * v->nb[2]);
 
         // kgdmulvnew = (key_gdiff).transpose(-1, -2) @ v_new
         // TODO: head broadcast might not work here - probably will need a transpose
@@ -478,9 +480,10 @@ bool llm_build_delta_net_base::keep_rs() const {
 
 ggml_tensor * llm_build_delta_net_base::build_gdn_state(
         llm_graph_input_rs * inp, ggml_tensor * ssm_states_all, int64_t n_seqs) const {
-    // the unfused paths read the state in several nodes, some of which may run after the new state is written back
+    // the unfused paths read the state in several nodes, some of which may run after the new state is written back;
+    // so does the backward pass of a training graph, which runs after the whole forward pass: both take a copy
     const bool fused = ubatch.n_seq_tokens == 1 ? cparams.fused_gdn_ar : cparams.fused_gdn_ch;
-    if (!fused || !inp->main_in_place) {
+    if (!fused || !inp->main_in_place || cparams.training) {
         return build_rs(inp, ssm_states_all, hparams.n_embd_s(), n_seqs);
     }
     // rows head .. head + n_seqs of the cache instead of a gather of the same rows

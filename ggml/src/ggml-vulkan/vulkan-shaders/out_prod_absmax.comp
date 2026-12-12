@@ -1,0 +1,43 @@
+#version 450
+
+// The largest magnitude of b for out_prod_cm.comp, as the bits of a non-negative float (they order like the values),
+// merged with atomicMax into a word that is zero before the dispatch.
+
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout (push_constant) uniform parameter {
+    uint N; uint K; uint b_s0; uint b_s1; uint b_off;
+} p;
+
+layout (binding = 0) readonly buffer B {float data_b[];};
+layout (binding = 1) buffer S {uint data_s[];};
+
+shared float smax[256];
+
+void main() {
+    // adjacent threads along the dimension whose elements are adjacent
+    const bool n_adj = p.b_s0 == 1;
+    const uint inner = n_adj ? p.N : p.K;
+    const uint total = p.N * p.K;
+    float m = 0.0f;
+    for (uint e = gl_GlobalInvocationID.x; e < total; e += gl_NumWorkGroups.x * gl_WorkGroupSize.x) {
+        const uint i = e % inner, o = e / inner;
+        const uint n = n_adj ? i : o, k = n_adj ? o : i;
+        m = max(m, abs(data_b[p.b_off + k*p.b_s1 + n*p.b_s0]));
+    }
+    m = subgroupMax(m);
+    if (gl_SubgroupInvocationID == 0) {
+        smax[gl_SubgroupID] = m;
+    }
+    barrier();
+    if (gl_LocalInvocationIndex == 0) {
+        float r = 0.0f;
+        for (uint s = 0; s < gl_NumSubgroups; ++s) {
+            r = max(r, smax[s]);
+        }
+        atomicMax(data_s[0], floatBitsToUint(r));
+    }
+}

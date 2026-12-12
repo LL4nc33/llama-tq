@@ -279,6 +279,11 @@ struct common_params_sampling {
     std::vector<llama_logit_bias> logit_bias;     // logit biases to apply
     std::vector<llama_logit_bias> logit_bias_eog; // pre-calculated logit biases for EOG tokens
 
+    // scripts never to generate (cjk, cyrillic, ...): for models that drift into them in other languages
+    std::vector<std::string> suppress_scripts;
+    // pre-calculated logit biases for the tokens that start a character of each script, see common_script_logit_bias
+    std::map<std::string, std::vector<llama_logit_bias>> logit_bias_scripts;
+
     // The assistant generation prompt already prefilled into the prompt.
     // Fed to the grammar sampler (to advance past pre-existing tokens) and used
     // to determine the reasoning budget sampler's initial state.
@@ -787,6 +792,11 @@ struct common_params {
 
     // enable built-in tools
     std::vector<std::string> server_tools;
+    std::string server_tools_runtime;        // where the tools run: host (empty), docker:/podman:<image>, ssh:<target>
+    bool server_tools_allow_unauth = false;  // allow tools/MCP on a non-loopback address without API key
+    std::string mcp_servers_config;          // path to JSON file with MCP server definitions
+    std::string mcp_servers_json;            // inline JSON with MCP server definitions
+    bool ui_agent = false;                   // agent mode in the UI with only the browser's own tools
 
     // router server configs
     std::string models_dir    = ""; // directory containing models for the router server
@@ -803,7 +813,7 @@ struct common_params {
 
     // Anthropic prompt-caching (Phase 2)
     // Enabled by default when slot_save_path is set. Storage lives under
-    // <slot_save_path>/anthropic-cache/. Design:
+    // <slot_save_path>/anthropic-cache/.
     bool     anthropic_cache_enabled = true;
     int32_t  anthropic_cache_ttl_default_sec = 300;   // 5 minutes
     int32_t  anthropic_cache_max_gb          = 32;    // disk quota: expired, then least recently used entries go first
@@ -984,6 +994,9 @@ bool fs_create_directory_with_parents(const std::string & path);
 bool fs_is_directory(const std::string & path);
 
 std::string fs_get_cache_directory();
+
+// value of an environment variable, empty when unset
+std::string common_get_env(const std::string & name);
 std::string fs_get_cache_file(const std::string & filename);
 
 struct common_file_info {
@@ -1006,6 +1019,18 @@ bool tty_can_use_colors();
 //
 
 struct common_sampler;
+
+// typed decision models, see "<arch>.decision.type" in the model metadata
+enum common_decision_type {
+    COMMON_DECISION_TYPE_NONE,    // not a decision model
+    COMMON_DECISION_TYPE_OPENJEV, // logits of one label token per option, read at the last prompt token
+    COMMON_DECISION_TYPE_LEV,     // same as openjev, noul is read from a rating scale
+    COMMON_DECISION_TYPE_KEV,     // dot product of the hidden states of the last token and of one end token per option
+    COMMON_DECISION_TYPE_LAYA,    // score of one marker token per option, read from the embeddings output
+    COMMON_DECISION_TYPE_UNKNOWN, // a decision model of a type that is not supported
+};
+
+common_decision_type common_get_decision_type(const struct llama_model * model);
 
 // note: defines the model, context, samplers, ets. lifetimes
 struct common_init_result {

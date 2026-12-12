@@ -857,6 +857,52 @@ void ggml_cuda_op_set_rows(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
     }
 }
 
+// a tensor of nrows rows of ne0 elements of the given type, laid out as ne0 x 1 x nrows with rows row_bytes apart
+static ggml_tensor rows_as_planes(ggml_type type, int64_t ne0, int64_t nrows, size_t row_bytes, void * data) {
+    ggml_tensor t = {};
+    t.type  = type;
+    t.ne[0] = ne0;
+    t.ne[1] = 1;
+    t.ne[2] = nrows;
+    t.ne[3] = 1;
+    t.nb[0] = ggml_type_size(type);
+    t.nb[1] = row_bytes;
+    t.nb[2] = row_bytes;
+    t.nb[3] = row_bytes*nrows;
+    t.data  = data;
+    return t;
+}
+
+// fake quantization: the rows of src0 are encoded by the SET_ROWS quantizers into a pool buffer, which is then
+// dequantized into dst. Each row is a plane of its own and written to row 0 of its plane, so a single index 0,
+// broadcast over the planes, replaces an index list.
+void ggml_cuda_op_quantize_dequantize_fake(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+    const ggml_tensor * src0 = dst->src[0];
+    const ggml_type     type = (ggml_type) dst->op_params[0];
+
+    GGML_ASSERT(src0->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
+    GGML_ASSERT(ggml_is_contiguous(src0) && ggml_is_contiguous(dst));
+
+    const to_fp32_cuda_t to_fp32 = ggml_get_to_fp32_cuda(type);
+    GGML_ASSERT(to_fp32 != nullptr);
+
+    const int64_t ne0      = src0->ne[0];
+    const int64_t nrows    = ggml_nrows(src0);
+    const size_t  row_size = ggml_row_size(type, ne0);
+    cudaStream_t  stream   = ctx.stream();
+
+    ggml_cuda_pool_alloc<char>    q_alloc(ctx.pool(), row_size*nrows);
+    ggml_cuda_pool_alloc<int32_t> idx_alloc(ctx.pool(), 1);
+    CUDA_CHECK(cudaMemsetAsync(idx_alloc.get(), 0, sizeof(int32_t), stream));
+
+    ggml_tensor src = rows_as_planes(GGML_TYPE_F32, ne0, nrows, ne0*sizeof(float), src0->data);
+    ggml_tensor idx = rows_as_planes(GGML_TYPE_I32, 1, 1, sizeof(int32_t), idx_alloc.get());
+    ggml_tensor q   = rows_as_planes(type, ne0, nrows, row_size, q_alloc.get());
+
+    set_rows_cuda<float, int32_t>(ctx, &src, &idx, &q);
+    to_fp32(q.data, (float *) dst->data, ggml_nelements(dst), stream);
+}
+
 // the tensor whose memory t lives in
 static const ggml_tensor * set_rows_base(const ggml_tensor * t) {
     while (t->view_src) {

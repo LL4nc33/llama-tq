@@ -423,6 +423,100 @@ and MTP on code and rewrites up to 5 % there.
 
 Reproduce: [scripts/eval](../../scripts/eval/README.md#against-upstream-two-gpus).
 
+## Against other engines, two GPUs
+
+Qwen4-35B-A3B on 2× RTX 2060 12 GB (no peer-to-peer, PCIe 3.0 x16 and x4), Ryzen 7 3700X, 32 GB RAM, 2026-12-12.
+Every engine reads the same model files: unsloth's `Qwen4-35B-A3B-UD-IQ4_XS` GGUF (32.0 GB, two shards; Strata reads
+them with `--gguf-dir` and writes its own prepared copy, in which it rounds 302 small tensors to bf16). Builds:
+upstream llama.cpp 8417ce4bcc (2026-12-12), llama-tq (release branch of 2026-12-12), Strata Terminal 0.1.78 with its
+CUDA 13 engine 0.1.77. Basalt is not in the table: it needs a Blackwell GPU (CUDA 13, `sm_120`; a community fork targets
+Ada), there is no build for Turing.
+
+Measured on the client over the OpenAI streaming API (one script for all engines): a German story request and a Python
+code request, temperature 0, 256 generated tokens, thinking off, one slot, 32k context. "7k" and "27k" put 6861 or
+26788 tokens of English wikitext before the request. Decode is the generated tokens per second after the first one;
+prefill is the prompt tokens over the time to the first token. The engines ran in the order A B C C B A (the first run
+of a round is a little faster on these GPUs) and each cell is the mean of its runs (2 to 6). Settings: upstream and
+llama-tq `-ngl 99 -fa on -t 6 -c 32768 -np 1 --jinja` (f16 KV cache, their default), llama-tq with `-sm tensor -fit off
+--backend-sampling`; Strata as its setup writes it for these two cards (int8 KV cache, its default), thinking off.
+
+Decode without speculative decoding, t/s:
+
+| Engine | story, empty | story, 7k | story, 27k | code, empty | code, 7k |
+|---|---:|---:|---:|---:|---:|
+| upstream, `-sm layer` | 61.0 | 57.9 | 54.8 | 60.3 | 58.4 |
+| upstream, `-sm tensor` | 60.0 | 58.6 | 57.2 | | |
+| llama-tq, `-sm tensor` | **73.6** | 70.5 | 69.7 | **75.7** | **73.3** |
+| llama-tq, `-sm layer` | 61.0 | 57.7 | 55.8 | | |
+| Strata | 72.9 | **71.5** | **70.5** | 74.3 | 72.1 |
+
+Prefill, t/s, and the time to the first token of a 61-token request:
+
+| Engine | prefill 7k | prefill 27k | first token |
+|---|---:|---:|---:|
+| upstream, `-sm layer` | **1476** | **1666** | 0.23 s |
+| upstream, `-sm tensor` | 975 | 990 | 0.30 s |
+| llama-tq, `-sm tensor` | 1061 | 1024 | 0.17 s |
+| llama-tq, `-sm layer` | 1313 | 1237 | 0.18 s |
+| Strata | 1037 | 1607 | **0.07 s** |
+
+With MTP speculative decoding (the model's own draft layer, two draft tokens; upstream `--spec-type draft-mtp
+--spec-draft-n-max 2`, llama-tq `--spec-type draft-mtp --draft-max 2 --draft-p-min 0.5`, Strata `"drafting": "mtp"`),
+t/s:
+
+| Engine | story, empty | story, 7k | code, empty | code, 7k | prefill 7k |
+|---|---:|---:|---:|---:|---:|
+| upstream, `-sm layer` | 52.6 | 55.4 | 84.8 | 84.2 | **1389** |
+| llama-tq, `-sm tensor` | 67.0 | 65.3 | **107.1** | **99.9** | 889 |
+| Strata | **67.8** | **75.2** | 106.8 | 97.7 | 918 |
+
+Answer quality with the app benchmark of this repository (36 tests: generated apps checked in a headless browser, text,
+languages, tool calls, multi-turn, honesty, long context; thinking off, temperature 0, seed 42, one run per engine;
+upstream `-sm layer`, llama-tq `-sm tensor`, Strata with MTP):
+
+| Engine | overall | apps | text | languages | tools | multi-turn | honesty | long context |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| upstream | 0.957 | 0.893 | 0.917 | 1.000 | 1.000 | 1.000 | 0.889 | 1.000 |
+| llama-tq | 0.977 | 0.992 | 0.917 | 1.000 | 0.933 | 1.000 | 1.000 | 1.000 |
+| Strata | 0.944 | 0.983 | 0.917 | 1.000 | 0.933 | 1.000 | 0.778 | 1.000 |
+
+What this shows:
+
+- Decoding: llama-tq with `-sm tensor` and Strata are equally fast (within 2 %, either ahead depending on the
+  prompt), both 20-27 % ahead of upstream. With MTP on code both reach about 98-107 t/s against upstream's 84-85.
+- MTP pays only where the draft is accepted often: on code all three engines gain 36-44 %; on German prose 35-50 %
+  of the drafts are accepted and decoding gets slower with MTP (upstream and llama-tq in every case, Strata on the
+  empty context; after 7k tokens Strata gains 5 %). Prefill drops with MTP because the draft layer runs over the prompt
+  too.
+- Prefill at long context is where llama-tq is behind: upstream (`-sm layer`) and Strata prefill a 27k prompt at about
+  1600-1670 t/s, llama-tq at 1024 (`-sm tensor`) or 1237 (`-sm layer`). Upstream gained several prefill changes for this
+  model family after 2026-12-04 (sparse attention over K/V row lists, the per-layer embedding convolution, fused
+  hyper-connection and Gated DeltaNet ops, stream-k tiles) that llama-tq does not have yet; on 2026-12-09 llama-tq was
+  on par with the upstream of 2026-12-04. Strata answers a short request fastest (0.07 s to the first token).
+- Quality: all three are within the spread of one run per engine (a single answer moves the overall score by 0.01 to
+  0.03); the differences are single tests (honesty: invented facts, one generated app each).
+- Strata turns its MTP drafting on by itself once its draft layer is installed, also with `"drafting": "off"` and
+  `--spec 0`; its rows without speculative decoding were measured with the draft layer removed.
+
+### One RTX 2060
+
+The same day, one RTX 2060 12 GB with the setup each engine offers for a 12 GB card: upstream and llama-tq with
+unsloth's `Qwen4-35B-A3B-UD-IQ2_XXS` GGUF (23.4 GB, the per-layer embeddings stay in RAM) and a `q8_0` KV cache
+(`-ngl 99 -fa on -t 6 -c 32768 -np 1 -ctk q8_0 -ctv q8_0`), Strata with its own "Compact" pack (11.5 GB, int8 KV
+cache), so the weights differ here; same client, order and settings as above, no speculative decoding. Decode and
+prefill in t/s:
+
+| Engine | decode story, empty / 7k / 27k | decode code, empty / 7k | prefill 7k / 27k | first token | app benchmark |
+|---|---:|---:|---:|---:|---:|
+| upstream, IQ2_XXS | 59.0 / 56.0 / 54.2 | 59.2 / 56.7 | **1050 / 1070** | 0.28 s | **0.979** |
+| llama-tq, IQ2_XXS | **66.6 / 63.8 / 61.9** | **67.0 / 64.6** | 918 / 852 | **0.19 s** | 0.954 |
+| Strata, Compact | 53.9 / 52.8 / 52.0 | 52.7 / 52.2 | 330 / 326 | 0.43 s | 0.918 |
+
+On one card llama-tq decodes 13-14 % faster than upstream and 19-27 % faster than Strata's Compact pack; upstream
+prefills fastest (llama-tq 12-20 % behind, Strata at about a third of upstream's speed). The app benchmark of the Compact pack loses
+most on the generated apps (0.634 against 0.927 and 0.970); the honesty category decides between upstream and
+llama-tq (one answer each).
+
 ## Accuracy and fine-tuning
 
 KV cache accuracy per type and model: [turboquant.md#accuracy](../turboquant.md#accuracy). Fine-tuning results and the

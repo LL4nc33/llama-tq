@@ -1,0 +1,40 @@
+#version 450
+
+// ACC and SET for views whose strides are not nested (a permuted view): mode 0 copies a to d, mode 1 then visits
+// every element of b and adds it to (ACC) or writes it at (SET) its place in the view of d. The view must not
+// map two elements of b to the same place, which the caller checks.
+
+layout(constant_id = 0) const bool ACC = true;
+
+layout(local_size_x = 512, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform parameter {
+    uint n; uint mode;
+    uint ne10; uint ne11; uint ne12;
+    uint nb10; uint nb11; uint nb12; uint nb13;
+    uint nb1; uint nb2; uint nb3; uint offset;
+    uint a_off; uint b_off; uint d_off;
+} p;
+
+layout(binding = 0) readonly buffer A { float data_a[]; };
+layout(binding = 1) readonly buffer B { float data_b[]; };
+layout(binding = 2)          buffer D { float data_d[]; };
+
+void main() {
+    const uint stride = gl_NumWorkGroups.x * gl_WorkGroupSize.x;
+    for (uint idx = gl_GlobalInvocationID.x; idx < p.n; idx += stride) {
+        if (p.mode == 0) {
+            data_d[p.d_off + idx] = data_a[p.a_off + idx];
+        } else {
+            const uint i0 = idx % p.ne10;
+            const uint r1 = idx / p.ne10;
+            const uint i1 = r1 % p.ne11;
+            const uint r2 = r1 / p.ne11;
+            const uint i2 = r2 % p.ne12;
+            const uint i3 = r2 / p.ne12;
+            const float b = data_b[p.b_off + i0*p.nb10 + i1*p.nb11 + i2*p.nb12 + i3*p.nb13];
+            const uint di = p.d_off + p.offset + i0 + i1*p.nb1 + i2*p.nb2 + i3*p.nb3;
+            data_d[di] = ACC ? data_d[di] + b : b;
+        }
+    }
+}

@@ -129,7 +129,7 @@ static double check(const fa_config & c, int seed) {
 
     ggml_tensor * out = ggml_flash_attn_ext(ctx, q, k, v, m, 1.0f/sqrtf((float) c.D), c.max_bias, c.softcap);
     ggml_flash_attn_ext_add_sinks(out, s);
-    ggml_flash_attn_ext_set_prec(out, GGML_PREC_F32);
+    ggml_prec_set_acc(out, GGML_PREC_F32);
     ggml_tensor * loss = ggml_sum(ctx, ggml_mul(ctx, out, w));
     ggml_set_loss(loss);
 

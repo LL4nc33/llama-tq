@@ -1,5 +1,8 @@
 # Qwen3.6-35B-A3B: optimal settings
 
+> Historical snapshot (2026-05-13), measured before the KTQ fix of 2026-10-04; the numbers are not comparable with the
+> current [benchmarks](../benchmarks/README.md).
+
 ## TL;DR
 
 **ub=1024 instead of the default ub=512 gives +13% PP@2k and +13% PP@4k.**

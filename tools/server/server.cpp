@@ -1,14 +1,19 @@
 #include "server-context.h"
 #include "server-http.h"
+#include "server-stream.h"
 #include "server-models.h"
 #include "server-cors-proxy.h"
 #include "server-tools.h"
+#include "server-mcp.h"
 
 #include "arg.h"
 #include "common.h"
 #include "llama.h"
 #include "log.h"
 
+#include <mutex>
+#include <filesystem>
+#include <condition_variable>
 #include <algorithm>
 #include <atomic>
 #include <clocale>
@@ -73,6 +78,59 @@ static server_http_context::handler_t ex_wrapper(server_http_context::handler_t 
     };
 }
 
+// GET /models/sse of a single-model server: the model's state (loading, loaded, sleeping, unloaded) for the UI, which
+// cannot ask GET /models while the model loads. A new client gets the last event first.
+struct single_model_sse {
+    std::mutex              mutex;
+    std::condition_variable cv;
+    json                    last_event;
+    uint64_t                version  = 0;
+    bool                    stopping = false;
+
+    void notify(const std::string & model, const std::string & status, json data = json::object()) {
+        data["status"] = status;
+        {
+            std::lock_guard<std::mutex> lk(mutex);
+            last_event = {{"model", model}, {"event", "status_change"}, {"data", data}};
+            version++;
+        }
+        cv.notify_all();
+    }
+
+    void stop() {
+        {
+            std::lock_guard<std::mutex> lk(mutex);
+            stopping = true;
+        }
+        cv.notify_all();
+    }
+
+    server_http_context::handler_t make_handler() {
+        return [this](const server_http_req & req) {
+            auto res = std::make_unique<server_http_res>();
+            res->status       = 200;
+            res->content_type = "text/event-stream";
+            auto seen = std::make_shared<uint64_t>(0);
+            res->next = [this, seen, &req](std::string & output) -> bool {
+                std::unique_lock<std::mutex> lk(mutex);
+                while (*seen == version || last_event.is_null()) {
+                    if (stopping || req.should_stop()) {
+                        return false;
+                    }
+                    if (cv.wait_for(lk, std::chrono::seconds(1)) == std::cv_status::timeout) {
+                        output = ":\n\n"; // keep-alive ping, also lets a closed connection be noticed
+                        return true;
+                    }
+                }
+                *seen  = version;
+                output = "data: " + safe_json_to_str(last_event) + "\n\n";
+                return true;
+            };
+            return res;
+        };
+    }
+};
+
 int main(int argc, char ** argv) {
     std::setlocale(LC_NUMERIC, "C");
 
@@ -80,6 +138,8 @@ int main(int argc, char ** argv) {
     common_params params;
 
     common_init();
+
+    server_stream_session_manager_start();
 
     if (!common_params_parse(argc, argv, params, LLAMA_EXAMPLE_SERVER)) {
         return 1;
@@ -136,6 +196,8 @@ int main(int argc, char ** argv) {
 
     // register API routes
     server_routes routes(params, ctx_server);
+    // the MCP servers outlive the tools that call them
+    server_mcp   mcp_mgr;
     server_tools tools;
 
     bool is_router_server = params.model.path.empty();
@@ -165,6 +227,7 @@ int main(int argc, char ** argv) {
         routes.post_embeddings             = models_routes->proxy_post;
         routes.post_embeddings_oai         = models_routes->proxy_post;
         routes.post_rerank                 = models_routes->proxy_post;
+        routes.post_systemone              = models_routes->proxy_post;
         routes.post_tokenize               = models_routes->proxy_post;
         routes.post_detokenize             = models_routes->proxy_post;
         routes.post_apply_template         = models_routes->proxy_post;
@@ -197,6 +260,20 @@ int main(int argc, char ** argv) {
     ctx_http.post("/v1/chat/completions",      ex_wrapper(routes.post_chat_completions));
     ctx_http.post("/api/chat",                 ex_wrapper(routes.post_chat_completions)); // ollama specific endpoint
     ctx_http.post("/v1/responses",             ex_wrapper(routes.post_responses_oai));
+
+    single_model_sse model_sse;
+    const std::string model_sse_name = !params.model_alias.empty() ? *params.model_alias.begin()
+                                     : !params.model.name.empty()  ? params.model.name
+                                     : std::filesystem::path(params.model.path).filename().string();
+
+    // resumable streams: a chat completion sent with X-Conversation-Id keeps running after a disconnect and the UI
+    // reattaches to it (single-model server; a router does not forward these routes)
+    if (!is_router_server) {
+        ctx_http.get ("/v1/stream",            ex_wrapper(server_stream_make_get_handler()));
+        ctx_http.post("/v1/streams/lookup",    ex_wrapper(server_stream_make_lookup_handler()));
+        ctx_http.del ("/v1/stream",            ex_wrapper(server_stream_make_delete_handler()));
+        ctx_http.get ("/models/sse",           ex_wrapper(model_sse.make_handler()));
+    }
     ctx_http.post("/responses",                ex_wrapper(routes.post_responses_oai));
     ctx_http.post("/v1/audio/transcriptions",  ex_wrapper(routes.post_transcriptions_oai));
     ctx_http.post("/audio/transcriptions",     ex_wrapper(routes.post_transcriptions_oai));
@@ -210,6 +287,7 @@ int main(int argc, char ** argv) {
     ctx_http.post("/reranking",                ex_wrapper(routes.post_rerank));
     ctx_http.post("/v1/rerank",                ex_wrapper(routes.post_rerank));
     ctx_http.post("/v1/reranking",             ex_wrapper(routes.post_rerank));
+    ctx_http.post("/v1/systemone",             ex_wrapper(routes.post_systemone));
     ctx_http.post("/tokenize",                 ex_wrapper(routes.post_tokenize));
     ctx_http.post("/detokenize",               ex_wrapper(routes.post_detokenize));
     ctx_http.post("/apply-template",           ex_wrapper(routes.post_apply_template));
@@ -234,15 +312,63 @@ int main(int argc, char ** argv) {
         ctx_http.get ("/cors-proxy",      ex_wrapper(proxy_handler_get));
         ctx_http.post("/cors-proxy",      ex_wrapper(proxy_handler_post));
     }
-    // EXPERIMENTAL built-in tools
-    if (!params.server_tools.empty()) {
-        tools.setup(params.server_tools);
+    // the UI reads 403 as "feature off" and keeps the chat plain, a 404 would be an error
+    const server_http_context::handler_t res_403 = [](const server_http_req &) {
+        auto res = std::make_unique<server_http_res>();
+        res->status = 403;
+        res->data = safe_json_to_str({
+            {"error", {
+                {"message", "this feature is disabled"},
+                {"type", "feature_disabled"},
+            }}
+        });
+        return res;
+    };
+
+    // tools can run shell commands: do not expose them to the network without auth
+    const bool tools_enabled = !params.server_tools.empty() || !params.mcp_servers_config.empty() ||
+                               !params.mcp_servers_json.empty() || params.webui_mcp_proxy;
+    const bool loopback_only = string_ends_with(params.hostname, ".sock") || params.hostname == "localhost" ||
+                               params.hostname == "::1" || string_starts_with(params.hostname, "127.");
+    if (tools_enabled && !loopback_only && params.api_keys.empty() && !params.server_tools_allow_unauth) {
+        LOG_ERR("%s: server tools, MCP servers or the MCP proxy are enabled on a non-loopback address without an API key\n", __func__);
+        LOG_ERR("%s: set --api-key, bind to 127.0.0.1, or pass --allow-unauthenticated-tools on a trusted network\n", __func__);
+        return 1;
+    }
+
+    // MCP servers (EXPERIMENTAL): started here, their tools join the built-in ones
+    try {
+        mcp_mgr.start(params);
+    } catch (const std::exception & e) {
+        LOG_ERR("%s: MCP starting failed: %s\n", __func__, e.what());
+        return 1;
+    }
+
+    // EXPERIMENTAL built-in tools, optionally run over SSH or in a container (--tools-runtime)
+    if (!params.server_tools.empty() || !mcp_mgr.empty()) {
+        try {
+            tools.setup(params.server_tools, mcp_mgr, params.server_tools_runtime);
+        } catch (const std::exception & e) {
+            LOG_ERR("%s: tools setup failed: %s\n", __func__, e.what());
+            return 1;
+        }
         SRV_WRN("%s", "-----------------\n");
-        SRV_WRN("%s", "Built-in tools are enabled, do not expose server to untrusted environments\n");
+        SRV_WRN("%s", "Built-in tools or MCP servers are enabled, do not expose server to untrusted environments\n");
         SRV_WRN("%s", "This feature is EXPERIMENTAL and may be changed in the future\n");
         SRV_WRN("%s", "-----------------\n");
-        ctx_http.get ("/tools",           ex_wrapper(tools.handle_get));
-        ctx_http.post("/tools",           ex_wrapper(tools.handle_post));
+        ctx_http.get ("/tools",              ex_wrapper(tools.handle_get));
+        ctx_http.post("/tools",              ex_wrapper(tools.handle_post));
+        ctx_http.get ("/tools/tasks/events", ex_wrapper(tools.handle_tasks_events));
+        ctx_http.get ("/tools/tasks/output", ex_wrapper(tools.handle_tasks_output));
+        ctx_http.post("/tools/tasks",        ex_wrapper(tools.handle_tasks_create));
+        ctx_http.del ("/tools/tasks",        ex_wrapper(tools.handle_tasks_stop));
+    } else {
+        ctx_http.get ("/tools",              ex_wrapper(res_403));
+        ctx_http.post("/tools",              ex_wrapper(res_403));
+        ctx_http.get ("/tools/tasks/events", ex_wrapper(res_403));
+        ctx_http.get ("/tools/tasks/output", ex_wrapper(res_403));
+        ctx_http.post("/tools/tasks",        ex_wrapper(res_403));
+        ctx_http.del ("/tools/tasks",        ex_wrapper(res_403));
     }
 
     //
@@ -275,10 +401,13 @@ int main(int argc, char ** argv) {
 
     } else {
         // setup clean up function, to be called before exit
-        clean_up = [&ctx_http, &ctx_server]() {
+        clean_up = [&ctx_http, &ctx_server, &model_sse, &mcp_mgr]() {
             SRV_INF("%s: cleaning up before exit...\n", __func__);
+            server_stream_session_manager_stop(); // finalize live sessions so no reader hangs
+            model_sse.stop();                     // disconnect the /models/sse clients
             ctx_http.stop();
             ctx_server.terminate();
+            mcp_mgr.shutdown();
             llama_backend_free();
         };
 
@@ -296,9 +425,16 @@ int main(int argc, char ** argv) {
             ctx_server.on_sleeping_changed([&](bool sleeping) {
                 server_models::notify_router_sleeping_state(sleeping);
             });
+        } else {
+            ctx_server.on_sleeping_changed([&](bool sleeping) {
+                model_sse.notify(model_sse_name, sleeping ? "sleeping" : "loaded");
+            });
         }
 
+        model_sse.notify(model_sse_name, "loading");
+
         if (!ctx_server.load_model(params)) {
+            model_sse.notify(model_sse_name, "unloaded", {{"exit_code", 1}});
             clean_up();
             if (ctx_http.thread.joinable()) {
                 ctx_http.thread.join();
@@ -309,10 +445,13 @@ int main(int argc, char ** argv) {
 
         routes.update_meta(ctx_server);
         ctx_http.is_ready.store(true);
+        model_sse.notify(model_sse_name, "loaded");
 
         LOG_INF("%s: model loaded\n", __func__);
 
         shutdown_handler = [&](int) {
+            model_sse.stop();
+            mcp_mgr.shutdown();
             // this will unblock start_loop()
             ctx_server.terminate();
         };

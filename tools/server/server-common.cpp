@@ -859,7 +859,7 @@ json oaicompat_completion_params_parse(const json & body) {
 }
 
 // media_path always end with '/', see arg.cpp
-static void handle_media(
+void handle_media(
         std::vector<raw_buffer> & out_files,
         json & media_obj,
         const std::string & media_path) {
@@ -1090,7 +1090,7 @@ json oaicompat_chat_params_parse(
     }
 
     // A reasoning effort, as the OAI field "reasoning_effort" or as the chat-template variable of the same name (the web
-    // UI sends it that way for templates with an effort scale, e.g. gpt-oss, Kolibri-1): "none" turns thinking off for
+    // UI sends it that way for templates with an effort scale, e.g. gpt-oss, Kolibri-1): "none" (or "off") turns thinking off for
     // this request (upstream #26045), any other level turns it on when the template can think, so that the reply is
     // parsed for its thinking block even if the server runs with --reasoning off. An enable_thinking in the request wins.
     std::string reasoning_effort;
@@ -1102,7 +1102,7 @@ json oaicompat_chat_params_parse(
             reasoning_effort = effort.get<std::string>();
         }
     }
-    if (reasoning_effort == "none") {
+    if (reasoning_effort == "none" || reasoning_effort == "off") {
         inputs.enable_thinking = false;
     } else if (!reasoning_effort.empty() && !chat_template_kwargs_object.contains("enable_thinking")
             && opt.template_supports_thinking) {

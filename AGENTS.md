@@ -22,7 +22,9 @@ New source files are picked up by globs: re-run the configure step after adding 
 - Kernels and ops: `test-backend-ops -b CUDA0 -o <OP>` (CUDA against the CPU reference), `test-backend-ops grad -o <OP>`
   for ops with a backward pass, `test-flash-attn-back` for the flash attention gradients (float64 reference).
 - Training code: compare the step-1 gradient norm of a short `llama-finetune` run between the CPU and the CUDA backend
-  (`GGML_OPT_PRINT_GRAD_NORM=1`). Op tests alone have missed bugs (permuted views) that this comparison caught.
+  (`GGML_OPT_PRINT_GRAD_NORM=1`) on a small F32/Q8 model or a `test-llama-archs` model; on large quantized MoE models
+  the first step differs legitimately between backends. Op tests alone have missed bugs (permuted views, a result
+  placed over an input by the graph allocator) that whole-model runs caught.
 - KV cache types and attention: perplexity before and after (`llama-perplexity`) on the same text and settings.
 - Performance claims: numbers measured before and after on the same machine, one run at a time.
 

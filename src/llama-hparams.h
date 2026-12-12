@@ -49,6 +49,7 @@ struct llama_hparams {
     uint32_t n_embd;
     uint32_t n_layer;
     uint32_t n_layer_nextn = 0; // gemma4-assistant MTP draft layers (PR #23398)
+    uint32_t n_layer_decision = 0; // trailing blocks that form the decision head
     int32_t n_layer_kv_from_start = -1; // if non-negative, the first n_layer_kv_from_start layers have KV cache
 
     // granite-switch: index of the single-head "router" KV layer that encodes
@@ -258,6 +259,12 @@ struct llama_hparams {
     uint32_t indexer_n_head    = 0;
     uint32_t indexer_head_size = 0;
     uint32_t indexer_top_k     = 0;
+    uint32_t indexer_kpool     = 0; // k-pool size
+    bool     indexer_kpool_select_tail = true;
+    // head-size slots per cached indexer row, the last one holds the pooled key
+    uint32_t indexer_kpool_row = 3;
+    // pools are consecutive cells in sequence order, not runs of consecutive positions
+    bool     indexer_kpool_by_order = false;
 
     // qwen4exp hyper-connections
     uint32_t dsv4_hc_mult           = 0;

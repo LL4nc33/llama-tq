@@ -215,6 +215,11 @@ struct llama_layer_nextn {
     struct ggml_tensor * shared_head_head = nullptr;
     struct ggml_tensor * shared_head_norm = nullptr;
     struct ggml_tensor * eagle3_fc        = nullptr;
+
+    // hyper-connection models (qwen4exp): the MTP block's own final mixer
+    struct ggml_tensor * hc_head_norm     = nullptr;
+    struct ggml_tensor * hc_head_down     = nullptr;
+    struct ggml_tensor * hc_head_up       = nullptr;
 };
 
 struct llama_layer_switch_lora {
@@ -534,6 +539,10 @@ struct llama_layer {
     struct ggml_tensor * hc_attn_down   = nullptr;
     struct ggml_tensor * hc_attn_up     = nullptr;
     struct ggml_tensor * hc_attn_inject = nullptr;
+    struct ggml_tensor * hc_attn_down_inject = nullptr; // [hc_attn_down | hc_attn_inject] in one weight
+    struct ggml_tensor * hc_ffn_down_inject  = nullptr; // [hc_ffn_down | hc_ffn_inject]
+    struct ggml_tensor * wqkv_z              = nullptr; // [wqkv | wqkv_gate] of the qwen4exp linear attention
+    struct ggml_tensor * ssm_beta_alpha_cat  = nullptr; // [ssm_beta | ssm_alpha]
     struct ggml_tensor * hc_ffn_norm    = nullptr;
     struct ggml_tensor * hc_ffn_down    = nullptr;
     struct ggml_tensor * hc_ffn_up      = nullptr;
@@ -639,6 +648,7 @@ struct llama_model {
     struct ggml_tensor * cls_out   = nullptr;
     struct ggml_tensor * cls_out_b = nullptr;
     struct ggml_tensor * cls_norm  = nullptr;
+    struct ggml_tensor * cls_norm_b = nullptr;
 
     struct ggml_tensor * conv1d   = nullptr;
     struct ggml_tensor * conv1d_b = nullptr;

@@ -77,6 +77,75 @@ tensors over 4 GiB from disk on demand instead of keeping them resident (`on`: e
 needs mmap). For large models in general, `--mmap-huge` maps the file with 2 MB huge pages (Linux; needs a HugeTLB
 pool or transparent huge pages).
 
+## Qwen4-35B-A3B (`qwen4exp`)
+
+The same architecture with a 4-token key pool: 30 Gated DeltaNet layers, 10 sparse attention layers that see at most
+2051 cached tokens per query, and a per-layer n-gram embedding table that stays in host RAM (about 11 GB, read lazily).
+Only the 10 attention layers and the indexer keep a cache, so long contexts are cheap. On one 12 GB GPU with the
+UD-IQ2_XXS quant, a long context needs a quantized cache and some expert layers in RAM (`--n-cpu-moe`):
+
+```bash
+# 256k context on one RTX 2060 12 GB
+llama-server -m Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf -ngl 99 -fa on -t 6 \
+  -c 262144 -ctk ktq2_1 -ctv vtq2_1 --no-tq-deferred-k --no-tq-deferred-v \
+  --n-cpu-moe 10 -fit off --jinja
+```
+
+| Context | KV cache          | `--n-cpu-moe` | Prompt (filled to)  | Decode at that depth |
+|---------|-------------------|---------------|---------------------|----------------------|
+| 32k     | q8_0              | 0             | 856 t/s (30k)       | 60 t/s               |
+| 64k     | q8_0              | 4             | 653 t/s (53k)       | 49 t/s               |
+| 128k    | ktq4_1 / vtq4_1   | 6             | 506 t/s (106k)      | 45 t/s               |
+| 256k    | ktq2_1 / vtq2_1   | 10            | 539 t/s (208k)      | 39 t/s               |
+| 256k    | ktq4_1 / vtq4_1   | 14            | 509 t/s (208k)      | 31 t/s               |
+
+(one RTX 2060 12 GB, 2026-12-06, a single request; the prompt figure is the whole prompt's average.)
+
+Since 2026-12-12 the indexer cache of the sparse attention follows a quantized attention cache in `q8_0` (before: f16
+always, as large as the attention cache): 680 instead of about 1280 MiB at 256k, perplexity and the long-context
+needle tests unchanged. That brings 512k onto one RTX 2060 (`ktq2_1` / `vtq2_1`, `--n-cpu-moe 30`, 9.9 GB, 38 t/s on an
+empty context); 1M does not fit one 12 GB GPU yet (6.5 GB of cache alone), two GPUs hold it.
+
+- `--no-tq-deferred-k --no-tq-deferred-v`: without them the cache keeps an f16 staging copy of K as large as the
+  context, which cancels the savings.
+- `-fit off`: the automatic fit keeps about 1 GB in reserve and refuses these setups, which run.
+- With sparse attention the prompt only expands to f16 the cache rows that the queries of a step can see, not the
+  whole cache (`GGML_CUDA_KTQ_COMPACT_MIN`, default 8192 cells, sets from which cache length; 0 turns it off).
+- On two GPUs (IQ4_XS, the default deployment) 64k with q8_0 fits without offloading.
+
+### Tested in use on two RTX 2060 (2026-12-09)
+
+The configuration below ran the tests of this section; each number is one run unless stated otherwise.
+
+```bash
+llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf -ngl 99 -fa on -t 6 \
+  -sm tensor -fit off --backend-sampling -c 65536 -np 1 --jinja \
+  --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --suppress-scripts cjk \
+  --spec-type draft-mtp --draft-max 2 --draft-p-min 0.5
+```
+
+- **Coding agent:** Claude Code (headless, against the server's `/v1/messages`) fixed bugs and implemented features in
+  three small Python projects: 9 of 9 runs ended with all tests passing (10, 21 and 8 tests), without changing a test,
+  in 23-56 s each.
+- **App benchmark** (36 tests: seven single-file web apps checked in a browser, text and code tasks, five languages,
+  tool calls, multi-turn, questions without an answer, 8k and 32k context): 0.962 with thinking off, 0.921 with
+  thinking on. All seven apps passed except one partial check (a sand simulation drew too few colours; with thinking
+  on, the self-playing snake once scored nothing within 10 s). Long context, languages and multi-turn passed fully.
+- **What failed, and why:**
+  - Thinking off: two arithmetic mistakes (a train timetable, a weekday) and one invented law paragraph instead of
+    "unknown"; three code answers were correct but wrapped in a markdown fence although the prompt forbade it.
+  - Thinking on: the reasoning used up the 800-token budget of four short tasks before the answer was complete.
+    Give thinking requests room (`max_tokens` of a few thousand) or turn thinking off for short answers.
+  - Without thinking the model makes only one of two parallel tool calls when several tools are offered; with thinking
+    it makes both. The raw output without the chat parser ends after the first call, so this is the model's choice,
+    not the server's.
+  - Without `--suppress-scripts cjk`, a German answer contained Chinese characters; with it, none of six German answers
+    with thinking did. The suppression also hits requests that want these scripts: asked for the Japanese word for
+    cat, the model answered ".cat". Such a request allows the scripts again with `"suppress_scripts": []` (then: 猫).
+- **Also checked:** streaming, a fact hidden in a 36k-token prompt (found), a tool call and the answer to its result,
+  no thinking text in the answer, 20 requests in a row (no error, memory stable), and switching to the single-GPU
+  IQ2_XXS profile and back.
+
 ## K2-Horizon-MoVA-36B-A4B (`k2-horizon`)
 
 MoE whose attention layers route the value projection through experts (mixture of value

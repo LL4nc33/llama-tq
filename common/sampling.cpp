@@ -1,6 +1,7 @@
 #include "sampling.h"
 
 #include "common.h"
+#include "script-filter.h"
 #include "ggml.h"
 #include "log.h"
 #include "reasoning-budget.h"
@@ -330,6 +331,12 @@ struct common_sampler * common_sampler_init(
         samplers.push_back(llama_sampler_init_logit_bias(llama_vocab_n_tokens(vocab), params.logit_bias.size(), params.logit_bias.data()));
     }
 
+    // with scripts suppressed, the model may reach for the continuation bytes of a banned character: keep the reply valid UTF-8
+    const bool utf8_guard = !params.suppress_scripts.empty();
+    if (utf8_guard) {
+        samplers.push_back(common_utf8_guard_init(vocab));
+    }
+
     if (params.mirostat == 0) {
 
         bool use_adaptive_p = false; // see below
@@ -407,6 +414,12 @@ struct common_sampler * common_sampler_init(
 
     if (grmr && params.backend_sampling) {
         LOG_WRN("%s: backend sampling is not compatible with grammar, disabling\n", __func__);
+
+        params.backend_sampling = false;
+    }
+
+    if (utf8_guard && params.backend_sampling) {
+        LOG_WRN("%s: backend sampling is not compatible with suppressed scripts, disabling\n", __func__);
 
         params.backend_sampling = false;
     }

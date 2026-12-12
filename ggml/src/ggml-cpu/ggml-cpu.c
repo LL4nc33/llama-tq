@@ -13,6 +13,7 @@
 #include "binary-ops.h"
 #include "vec.h"
 #include "ops.h"
+#include "fattn-tq.h"
 #include "ggml.h"
 #include "common.h"
 
@@ -90,6 +91,9 @@ float ggml_table_f32_f16[1 << 16];
 
 // precomputed f32 table for e8m0 half (1 KB) (simd-mappings.h)
 float ggml_table_f32_e8m0_half[1 << 8];
+
+// Signed FP8 needs its own table: UE4M3 ignores the sign, halves values for NVFP4, and maps NaN to zero.
+float ggml_table_f32_f8_e4m3[1 << 8];
 
 #if defined(__ARM_ARCH)
 struct ggml_arm_arch_features_type {
@@ -248,6 +252,12 @@ static const struct ggml_type_traits_cpu type_traits_cpu[GGML_TYPE_COUNT] = {
         .vec_dot_type             = GGML_TYPE_Q8_0,
         .nrows                    = 1,
     },
+    [GGML_TYPE_Q2_0] = {
+        .from_float               = quantize_row_q2_0,
+        .vec_dot                  = ggml_vec_dot_q2_0_q8_0,
+        .vec_dot_type             = GGML_TYPE_Q8_0,
+        .nrows                    = 1,
+    },
     [GGML_TYPE_Q4_0] = {
         .from_float               = quantize_row_q4_0,
         .vec_dot                  = ggml_vec_dot_q4_0_q8_0,
@@ -305,6 +315,12 @@ static const struct ggml_type_traits_cpu type_traits_cpu[GGML_TYPE_COUNT] = {
         .from_float               = quantize_row_nvfp4,
         .vec_dot                  = ggml_vec_dot_nvfp4_q8_0,
         .vec_dot_type             = GGML_TYPE_Q8_0,
+        .nrows                    = 1,
+    },
+    [GGML_TYPE_F8_E4M3] = {
+        .from_float               = quantize_row_f8_e4m3,
+        .vec_dot                  = ggml_vec_dot_f8_e4m3_f32,
+        .vec_dot_type             = GGML_TYPE_F32,
         .nrows                    = 1,
     },
     [GGML_TYPE_Q2_K] = {
@@ -1901,11 +1917,10 @@ static void ggml_compute_forward_mul_mat_id_grad_as(
 
     // Iterate over all (e, t) routing pairs and accumulate into the matching k bucket.
     // Per-thread ownership of [k_start, k_end) guarantees no cross-thread writes.
-    const int32_t * ids_data = (const int32_t *) ids->data;
-
+    // ids is usually a view of the top n_used columns of the expert ranking, so its rows are further apart than n_used.
     for (int64_t t = 0; t < n_tokens; ++t) {
         for (int64_t e = 0; e < n_used; ++e) {
-            const int32_t k = ids_data[e + t*n_used];
+            const int32_t k = *(const int32_t *) ((const char *) ids->data + e*ids->nb[0] + t*ids->nb[1]);
             if (k < k_start || k >= k_end) {
                 continue;
             }
@@ -2029,19 +2044,22 @@ static void ggml_compute_forward_mul_mat_id_grad_b(
 //
 // dst:     F32 (same shape as src0)
 // src[0]:  F32 input
-// op_params[0]: enum ggml_type target_quant (Q4_0, IQ2_XXS, ...)
+// op_params[0]: enum ggml_type target_quant (Q4_0, Q8_0, ...; a type with a CPU from_float)
 static void ggml_compute_forward_quantize_dequantize_fake(
         const struct ggml_compute_params * params,
         struct ggml_tensor * dst) {
     const struct ggml_tensor * src0 = dst->src[0];
     GGML_ASSERT(src0->type == GGML_TYPE_F32);
     GGML_ASSERT(dst->type  == GGML_TYPE_F32);
+    GGML_ASSERT(src0->nb[0] == sizeof(float));
 
     enum ggml_type target = (enum ggml_type) dst->op_params[0];
     GGML_ASSERT(ggml_is_quantized(target));
 
     const int64_t nrows = ggml_nrows(src0);
     const int64_t ne0   = src0->ne[0];
+    const int64_t ne1   = src0->ne[1];
+    const int64_t ne2   = src0->ne[2];
 
     const int ith = params->ith;
     const int nth = params->nth;
@@ -2058,7 +2076,11 @@ static void ggml_compute_forward_quantize_dequantize_fake(
     GGML_ASSERT(quant_fn && dequant_fn);
 
     for (int64_t r = row_start; r < row_end; r++) {
-        const float * src_row = (const float *) ((const char *) src0->data + r * src0->nb[1]);
+        // src0 may be a view whose rows are not evenly spaced; dst is contiguous
+        const int64_t i3 = r / (ne1*ne2);
+        const int64_t i2 = (r - i3*ne1*ne2) / ne1;
+        const int64_t i1 = r - i3*ne1*ne2 - i2*ne1;
+        const float * src_row = (const float *) ((const char *) src0->data + i1*src0->nb[1] + i2*src0->nb[2] + i3*src0->nb[3]);
         float       * dst_row =       (float *) ((      char *) dst->data  + r * dst->nb[1]);
         quant_fn(src_row, my_scratch, ne0);
         dequant_fn(my_scratch, dst_row, ne0);
@@ -2380,6 +2402,10 @@ static void ggml_compute_forward(struct ggml_compute_params * params, struct ggm
             {
                 ggml_compute_forward_ssm_scan(params, tensor);
             } break;
+        case GGML_OP_SSM_SCAN_BACK:
+            {
+                ggml_compute_forward_ssm_scan_back(params, tensor);
+            } break;
         case GGML_OP_WIN_PART:
             {
                 ggml_compute_forward_win_part(params, tensor);
@@ -2435,6 +2461,14 @@ static void ggml_compute_forward(struct ggml_compute_params * params, struct ggm
         case GGML_OP_DSV4_HC_POST:
             {
                 ggml_compute_forward_dsv4_hc_post(params, tensor);
+            } break;
+        case GGML_OP_LIGHTNING_INDEXER:
+            {
+                ggml_compute_forward_lightning_indexer(params, tensor);
+            } break;
+        case GGML_OP_TOP_K_MASK:
+            {
+                ggml_compute_forward_top_k_mask(params, tensor);
             } break;
         case GGML_OP_MAP_CUSTOM1:
             {
@@ -2619,6 +2653,8 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
         case GGML_OP_GATED_DELTA_NET_BACK:
         case GGML_OP_DSV4_HC_PRE:
         case GGML_OP_DSV4_HC_POST:
+        case GGML_OP_LIGHTNING_INDEXER:
+        case GGML_OP_TOP_K_MASK:
             {
                 n_tasks = n_threads;
             } break;
@@ -2656,6 +2692,7 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
                 case GGML_UNARY_OP_GELU_QUICK:
                 case GGML_UNARY_OP_SILU:
                 case GGML_UNARY_OP_XIELU:
+                case GGML_UNARY_OP_ERF:
                     {
                         n_tasks = n_threads;
                     } break;
@@ -2671,6 +2708,7 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
                 case GGML_GLU_OP_SWIGLU_OAI:
                 case GGML_GLU_OP_GEGLU_ERF:
                 case GGML_GLU_OP_GEGLU_QUICK:
+                case GGML_GLU_OP_SWIGLU_CLAMP:
                     {
                         n_tasks = n_threads;
                     } break;
@@ -2703,6 +2741,11 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
                 // decreases performance with GPU offloading
                 //n_tasks = n_threads;
                 n_tasks = 1;
+                // the trellis encoders take about a millisecond per block, the threads split the blocks
+                if (node->op == GGML_OP_SET_ROWS &&
+                    (GGML_TYPE_IS_KTQ_TRELLIS(node->type) || GGML_TYPE_IS_VTQ_TRELLIS(node->type))) {
+                    n_tasks = n_threads;
+                }
             } break;
         case GGML_OP_SCALE:
         case GGML_OP_SET:
@@ -2761,6 +2804,7 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
         case GGML_OP_FLASH_ATTN_BACK:
         case GGML_OP_SSM_CONV:
         case GGML_OP_SSM_SCAN:
+        case GGML_OP_SSM_SCAN_BACK:
             {
                 n_tasks = n_threads;
             } break;
@@ -3192,7 +3236,7 @@ struct ggml_cplan ggml_graph_plan(
                 case GGML_OP_ADD_ID:
                 case GGML_OP_ADD1:
                     {
-                        if (ggml_is_quantized(node->src[0]->type)) {
+                        if (ggml_is_quantized(node->src[0]->type) || node->src[0]->type == GGML_TYPE_F8_E4M3) {
                             cur = ggml_type_size(GGML_TYPE_F32) * node->src[0]->ne[0] * n_tasks;
                         }
                     } break;
@@ -3240,7 +3284,7 @@ struct ggml_cplan ggml_graph_plan(
                     } break;
                 case GGML_OP_OUT_PROD:
                     {
-                        if (ggml_is_quantized(node->src[0]->type)) {
+                        if (ggml_is_quantized(node->src[0]->type) || node->src[0]->type == GGML_TYPE_F8_E4M3) {
                             cur = ggml_type_size(GGML_TYPE_F32) * node->src[0]->ne[0] * n_tasks;
                         }
                     } break;
@@ -3315,8 +3359,11 @@ struct ggml_cplan ggml_graph_plan(
                         // Decode path: n_kv_chunks = n_tasks (one chunk per thread)
                         // Per-thread: VKQ accmulator (DV), partial M, partial S + intra-thread scratch for V, Q and VKQ
                         size_t n_chunks = n_tasks;
-                        size_t decode   = sizeof(float)*(neq2*n_chunks*(2+DV) + n_tasks*(DK + 2*DV));
-
+                        // (per thread as ggml_fa_thread_scratch in ops.cpp: (G + 1)*(DK + DV) + 2*G + a cache line,
+                        // G query heads per KV head)
+                        const int64_t G = neq2 / node->src[1]->ne[2];
+                        size_t decode   = sizeof(float)*(neq2*n_chunks*(2+DV) +
+                                                         n_tasks*((G + 1)*(DK + DV) + 2*G + CACHE_LINE_SIZE_F32));
                         cur += MAX(prefill, decode);
                     } break;
                 case GGML_OP_FLASH_ATTN_BACK:
@@ -3338,6 +3385,16 @@ struct ggml_cplan ggml_graph_plan(
                 case GGML_OP_GATED_DELTA_NET_BACK:
                     {
                         cur = ggml_gated_delta_net_back_work_per_thread(node) * n_tasks;
+                    } break;
+                case GGML_OP_SSM_SCAN_BACK:
+                    {
+                        cur = ggml_ssm_scan_back_work_per_thread(node, n_tasks) * n_tasks;
+                    } break;
+                case GGML_OP_LIGHTNING_INDEXER:
+                    {
+                        // one K row converted to float per thread, padded by a cache line
+                        const int64_t ne10 = node->src[1]->ne[0];
+                        cur += sizeof(float)*(ne10 + CACHE_LINE_SIZE_F32)*n_tasks;
                     } break;
                 case GGML_OP_COUNT:
                     {
@@ -4130,6 +4187,14 @@ void ggml_cpu_init(void) {
             for (int i = 0; i < (1 << 8); ++i) {
                 ggml_table_f32_e8m0_half[i] = GGML_E8M0_TO_FP32_HALF(i);
             }
+
+            // signed FP8 E4M3 table (256 entries)
+            for (int i = 0; i < (1 << 8); ++i) {
+                ggml_table_f32_f8_e4m3[i] = ggml_f8_e4m3_to_fp32(i);
+            }
+
+            // trellis table of the TurboQuant flash attention decoders
+            ggml_fa_tq_init();
 
             const uint64_t t_end = ggml_time_us(); UNUSED(t_end);
 

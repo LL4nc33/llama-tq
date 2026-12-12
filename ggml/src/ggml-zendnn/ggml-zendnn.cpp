@@ -487,10 +487,11 @@ static void ggml_backend_zendnn_device_get_props(ggml_backend_dev_t dev, struct 
     props->type        = ggml_backend_zendnn_device_get_type(dev);
     ggml_backend_zendnn_device_get_memory(dev, &props->memory_free, &props->memory_total);
     props->caps = {
-        /* .async                = */ false,
-        /* .host_buffer          = */ false,
-        /* .buffer_from_host_ptr = */ true,
-        /* .events               = */ false
+        /* .async                 = */ false,
+        /* .host_buffer           = */ false,
+        /* .buffer_from_host_ptr  = */ true,
+        /* .events                = */ false,
+        /* .fast_async_host_input = */ false,
     };
 }
 
