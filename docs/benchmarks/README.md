@@ -2,7 +2,9 @@
 
 Decode, prefill and speculative decoding speed per GPU and KV type (2026-10-09 to 2026-10-30, the date is given per
 table; most RTX 2060 tables are from the tree of 2026-10-29, the cloud GPU rows from 2026-10-09 to 2026-10-16). Accuracy,
-fine-tuning and per-model setups each have their own page (links at the end), so every number lives in one place. Older logs are in [history/](history/); their numbers
+fine-tuning and per-model setups each have their own page (links at the end), so every number lives in one place. The own
+RTX 2060 numbers are measured in a virtual machine with GPU passthrough on Proxmox; passthrough can shift PCIe transfers
+and latencies a little, which matters most for the tensor split without P2P. Older logs are in [history/](history/); their numbers
 are not comparable with these.
 
 ## Decode speed, one GPU
@@ -425,7 +427,8 @@ Reproduce: [scripts/eval](../../scripts/eval/README.md#against-upstream-two-gpus
 
 ## Against other engines, two GPUs
 
-Qwen4-35B-A3B on 2× RTX 2060 12 GB (no peer-to-peer, PCIe 3.0 x16 and x4), Ryzen 7 3700X, 32 GB RAM, 2026-12-12.
+Qwen4-35B-A3B on 2× RTX 2060 12 GB (no peer-to-peer, PCIe 3.0 x16 and x4), Ryzen 7 3700X, 32 GB RAM, in a virtual
+machine with GPU passthrough, 2026-12-12.
 Every engine reads the same model files: unsloth's `Qwen4-35B-A3B-UD-IQ4_XS` GGUF (32.0 GB, two shards; Strata reads
 them with `--gguf-dir` and writes its own prepared copy, in which it rounds 302 small tensors to bf16). Builds:
 upstream llama.cpp 8417ce4bcc (2026-12-12), llama-tq (release branch of 2026-12-12), Strata Terminal 0.1.78 with its
