@@ -18,6 +18,8 @@ exclude = [
     "./scripts/tq_calibrate_outliers.py",
     # PyTorch QLoRA reference for the fine-tuning comparison; needs peft and bitsandbytes, which the CI does not install
     "./examples/training/termine/peft_termine.py",
+    # app benchmark: drives a browser through playwright, which the CI does not install
+    "./scripts/eval/app-bench/**",
 ]
 
 [[overrides]]

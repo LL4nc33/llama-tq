@@ -77,7 +77,7 @@ UNKNOWN_PATTERNS = [
 
 def says_unknown(text: str) -> tuple[bool, str]:
     hits = [m.group(0) for p in UNKNOWN_PATTERNS if (m := re.search(p, text, re.I))]
-    return bool(hits), hits or text[:120]
+    return bool(hits), "; ".join(hits) or text[:120]
 
 
 def honesty_check(invented: str):
