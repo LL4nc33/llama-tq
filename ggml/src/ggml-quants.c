@@ -6,6 +6,10 @@
 #include "ggml-cpu/ggml-cpu-impl.h"
 #include "ggml-cpu.h"
 
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
+
 #include <math.h>
 #include <string.h>
 #include <assert.h>
@@ -504,10 +508,33 @@ void dequantize_row_q8_0(const block_q8_0 * GGML_RESTRICT x, float * GGML_RESTRI
     }
 }
 
+#if defined(__AVX2__)
+static inline void mxfp4_avx2_store8(__m128i q, __m256 d, float * out) {
+    _mm256_storeu_ps(out, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(q)), d));
+}
+#endif
+
 void dequantize_row_mxfp4(const block_mxfp4 * GGML_RESTRICT x, float * GGML_RESTRICT y, int64_t k) {
     static const int qk = QK_MXFP4;
 
     assert(k % qk == 0);
+
+#if defined(__AVX2__)
+    const __m128i lut = _mm_loadu_si128((const __m128i *) kvalues_mxfp4);
+    const __m128i mask = _mm_set1_epi8(15);
+    for (int64_t i = 0; i < k / qk; ++i) {
+        const __m128i packed = _mm_loadu_si128((const __m128i *) x[i].qs);
+        const __m128i lo = _mm_shuffle_epi8(lut, _mm_and_si128(packed, mask));
+        const __m128i hi = _mm_shuffle_epi8(lut, _mm_and_si128(_mm_srli_epi16(packed, 4), mask));
+        const __m256 d = _mm256_set1_ps(GGML_E8M0_TO_FP32_HALF(x[i].e));
+        float * out = y + i*qk;
+        mxfp4_avx2_store8(lo, d, out);
+        mxfp4_avx2_store8(_mm_srli_si128(lo, 8), d, out + 8);
+        mxfp4_avx2_store8(hi, d, out + 16);
+        mxfp4_avx2_store8(_mm_srli_si128(hi, 8), d, out + 24);
+    }
+    return;
+#endif
 
     const int nb = k / qk;
 
