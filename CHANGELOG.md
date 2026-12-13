@@ -8,20 +8,18 @@
 - **Longer contexts on one GPU for Qwen4-35B-A3B.** The indexer cache of the sparse attention follows a quantized
   attention cache in `q8_0` (before: always f16, as large as the attention cache itself): 680 instead of about 1280 MiB
   at 256k, perplexity and the long-context needle tests unchanged. 512k now fits one RTX 2060 12 GB.
-- **CPU: AVX2 dequantization of MXFP4 weights** (contributed by Denis Konovalov): the CPU ops that dequantize whole
-  rows of gpt-oss weights, about half of the CPU time of a gpt-oss LoRA run, are 1.5 to 3.3 times faster. A
-  gpt-oss-20B LoRA run on the CPU only (Xeon E5-2697 v4, 18 threads) takes 23:10 instead of 30:37 (1.32 times as
-  fast) with the same loss and accuracy, one run each. It runs in the CPU backend variants with AVX2; other CPUs keep
-  the scalar code.
-- **Server:** a UI served with `--path` loads again when an API key is set (its files answered 401), and the tools of
-  a tools runtime over SSH or in a container resolve `~` and `~/…` in paths and in the working folder (the folder
-  picker of the UI answered "path does not exist or is not a directory: ~").
-- **Web UI in llama-tq's own look (experimental):** the colours of the project's website, the pixel face as logo and
-  favicon, the Geist typeface, filled bubbles for your own messages, a floating chat form, status cards for tool
-  permissions, and settings as grouped lists with hairline rows, filled fields and a segmented theme control on the
-  desktop as on the phone. Motion only where the system allows it.
-- **Comparison with other engines** in the [benchmarks](docs/benchmarks/README.md#against-other-engines-two-gpus):
-  upstream llama.cpp, llama-tq and Strata on Qwen4-35B-A3B with the same model files, two RTX 2060 and one.
+- **MXFP4 weights dequantize 1.5 to 3.3 times faster on CPUs with AVX2** (contributed by Denis Konovalov). These CPU
+  ops take about half of the CPU time of a gpt-oss LoRA run. A gpt-oss-20B LoRA run on the CPU only (Xeon E5-2697 v4,
+  18 threads) takes 23:10 instead of 30:37 (1.32 times as fast) with the same loss and accuracy, one run each. CPUs
+  without AVX2 keep the scalar code.
+- **A UI served with `--path` loads again when an API key is set.** Its files answered 401. The tools of a tools
+  runtime over SSH or in a container resolve `~` and `~/…` in paths and in the working folder.
+- **The web UI has llama-tq's own look (experimental).** It takes the colours of the project's website, the pixel face
+  as logo and favicon and the Geist typeface, with filled bubbles for your own messages, a floating chat form, status
+  cards for tool permissions and settings as grouped lists, on the desktop as on the phone. Motion runs only where the
+  system allows it.
+- **The benchmarks compare llama-tq with other engines** on Qwen4-35B-A3B with the same model files, on two RTX 2060
+  and on one ([benchmarks](docs/benchmarks/README.md#against-other-engines-two-gpus)).
 
 **Known issues**
 
@@ -98,7 +96,7 @@
   both zero made the error NaN, which passed every check; ops whose output sums to a constant (softmax, norm) had no
   gradient to check, and several smooth activations were checked with the step meant for kinks. All of these are now
   real checks; none found a wrong backward pass.
-- **Quantization-aware training on the GPU:** the fake quantization of `--qat-target-quant` runs on CUDA for `q4_0`,
+- **Quantization-aware training runs on the GPU.** The fake quantization of `--qat-target-quant` runs on CUDA for `q4_0`,
   `q4_1`, `q5_0`, `q5_1`, `q8_0` and `iq4_nl`, and on Vulkan for these and `q1_0`, `q2_0`, built from the quantizing
   copies and the dequantizers the backends already have; before, it ran on the CPU with a copy to and from the GPU.
   The K-quants and the other types stay on the CPU, as the GPUs have no quantizer for them. The CPU kernel now reads
@@ -107,8 +105,8 @@
 
 ## 2026-12-09
 
-- **Fine-tuning of Mamba layers** (Mamba, Mamba-2 and the hybrids built on them, such as Jamba, Granite hybrid,
-  Nemotron-H, Falcon-H1 and PLaMo-2): the selective scan has a backward pass (new op `SSM_SCAN_BACK`, CPU) with the
+- **Mamba layers can be fine-tuned**: Mamba, Mamba-2 and the hybrids built on them, such as Jamba, Granite hybrid,
+  Nemotron-H, Falcon-H1 and PLaMo-2. The selective scan has a backward pass (new op `SSM_SCAN_BACK`, CPU) with the
   gradients of its inputs, so LoRA on the projections around the scan and the layers below it get a gradient.
   `GGML_BACKWARD_SKIP_INPLACE=1` is no longer needed for them. Training graphs read the scan state from a copy, as the
   forward pass overwrites it before the backward pass runs. The gradient of a scaled tensor that is permuted
@@ -119,8 +117,8 @@
   current one was not trained at all. Each answer is now taken from the rendering where it is the last message, in
   place when the chat renders it the same way, otherwise on its own after its prompt. With `--reasoning off` the
   `reasoning_content` of the examples is left out, as the model writes none then.
-- **Fine-tuning of GELU and GLU feed-forward layers:** backward passes for GELU (tanh, erf, quick) and for every GLU
-  form, split or fused into one tensor; layer norm (`norm`) and `tri` have a backward pass as well.
+- **GELU and GLU feed-forward layers can be fine-tuned.** GELU (tanh, erf, quick) and every GLU form, split or fused
+  into one tensor, have a backward pass, and so do layer norm (`norm`) and `tri`.
 - **CPU decoding with a TurboQuant KV cache 4 times faster** (Qwen3.5-0.8B at 4k context with `ktq2_1`/`vtq2_1`:
   4.85 → 18.2 t/s, `q8_0` 20.1): K dot products in the rotated domain, K/V rows shared by the query heads of a KV head,
   AVX2 decoders for V.
@@ -128,27 +126,28 @@
   the product, also where the f32 shaders exist; gradients of transposed LoRA products lost precision. `mul_mat_id`
   copied its activations to f16 also for an f32 kernel, which then read f16 data as f32; this broke the LoRA of MoE
   experts (training diverged after the first step).
-- **Training tasks:** knowledge answers are scored as whole words or numbers ("49 Euro" no longer matches "149 Euro"),
-  and adapters of an earlier run are removed before training.
-- **Fall back instead of failing:** CUDA flash attention backward, CUDA `mul_mat_id` gradients and Vulkan `out_prod`
-  with a large quantized weight claim support only for the layouts and sizes their kernels take.
-- **CUDA graphs and the type of a source.** A captured CUDA graph was compared by the addresses, shapes and strides of
-  its inputs but not by their types; a graph that copies bf16 to f32 was then replayed for f16 data with the same
-  layout and addresses. Seen in `test-backend-ops` on an RTX 3060 (two copy cases, and wrong softmax gradients in the
-  gradient tests); graphs now compare the source types.
-- **Vulkan: products of f32 tensors in f32, and `tanh` near zero.** The f16 and cooperative-matrix shaders rounded
-  f32 by f32 products to f16, so LoRA matrices and gradients lost values below about 6e-8 and lost precision above;
-  they now use the fp32 shaders. `tanh` cancelled for small inputs. Both together made the Muse Spark test model fail
-  with Vulkan; every architecture of `test-llama-archs` passes now. The CPU computed `expm1` as `exp(x) - 1` and lost
-  small inputs as well.
-- **Fine-tuning data like a request to the server:** assistant turns with `tool_calls` and `reasoning_content`, `tool`
-  turns and a `tools` list are rendered with the model's template. A template that does not render the tool calls of
-  a turn (Granite 3.1) now skips the example with a warning instead of training an empty answer; reasoning that the
-  template drops is reported. An empty reasoning block that some templates put in front of the last answer (Qwen3
-  instruct models) is left out with `--reasoning off`, since the model answers right after the prompt: Qwen3-4B on a
-  classification task 42 % before, 100 % now.
-- **Flash attention backward for head sizes up to 576** (Gemma 4 global layers, MLA) on CUDA and Vulkan.
-- **Training tasks** in `examples/training/tasks`: classification, tool calls, dialogs over several turns, reasoning
+- **Training tasks score knowledge answers as whole words or numbers.** "49 Euro" no longer matches "149 Euro", and
+  adapters of an earlier run are removed before training.
+- **Kernels fall back for layouts they do not take instead of failing.** CUDA flash attention backward, CUDA
+  `mul_mat_id` gradients and Vulkan `out_prod` with a large quantized weight claim support only for the layouts and
+  sizes their kernels take.
+- **CUDA graphs compare the types of their inputs.** A captured CUDA graph was compared by the addresses, shapes and
+  strides of its inputs but not by their types; a graph that copies bf16 to f32 was then replayed for f16 data with the
+  same layout and addresses. Seen in `test-backend-ops` on an RTX 3060 (two copy cases, and wrong softmax gradients in
+  the gradient tests).
+- **Vulkan computes products of f32 tensors in f32, and `tanh` stays exact near zero.** The f16 and cooperative-matrix
+  shaders rounded f32 by f32 products to f16, so LoRA matrices and gradients lost values below about 6e-8 and lost
+  precision above; they now use the fp32 shaders. `tanh` cancelled for small inputs. Both together made the Muse Spark
+  test model fail with Vulkan; every architecture of `test-llama-archs` passes now. The CPU computed `expm1` as
+  `exp(x) - 1` and lost small inputs as well.
+- **Fine-tuning data is written like a request to the server.** Assistant turns with `tool_calls` and
+  `reasoning_content`, `tool` turns and a `tools` list are rendered with the model's template. A template that does not
+  render the tool calls of a turn (Granite 3.1) now skips the example with a warning instead of training an empty
+  answer; reasoning that the template drops is reported. An empty reasoning block that some templates put in front of
+  the last answer (Qwen3 instruct models) is left out with `--reasoning off`, since the model answers right after the
+  prompt: Qwen3-4B on a classification task 42 % before, 100 % now.
+- **Flash attention backward takes head sizes up to 576 on CUDA and Vulkan** (Gemma 4 global layers, MLA).
+- **New training tasks in `examples/training/tasks`.** Classification, tool calls, dialogs over several turns, reasoning
   and invented knowledge, each with a fixed metric, plus the KL divergence of the adapter to the base model on general
   text ([fine-tuning](docs/finetune.md#more-tasks)).
 - **Fine-tuning of Gated DeltaNet models (Qwen3.5 and later, Qwen4): correct gradients.** The backward pass read the
@@ -160,22 +159,23 @@
   without a label (the prompt of a chat example) a gradient as well; on Qwen3.5-0.8B the gradient of the first step was
   about 20 times too large. Vulkan training now follows the losses of the CPU and CUDA, and the test covers positions
   without a label.
-- **Fine-tuning with Vulkan about 9 times faster:** `out_prod` (with quantized weights and with the transposed gradient
-  as input), the Gated DeltaNet backward and accumulating into a permuted view run on the GPU. A LoRA step on
+- **Fine-tuning with Vulkan is about 9 times faster.** `out_prod` (with quantized weights and with the transposed
+  gradient as input), the Gated DeltaNet backward and accumulating into a permuted view run on the GPU. A LoRA step on
   Qwen3.5-0.8B took 20 s on an RTX 2060 and takes 2.2 s; CUDA takes 0.4 s on the same GPU. The flash attention backward
   and the MoE gradients still run on the CPU.
 - **LoRA on MoE experts: correct expert gradients on the CPU and with CUDA.** The gradient of the expert weights read
   the routing of every token after the first from the wrong place, since the expert ids of a MoE layer are a view of
   the top columns of a ranking; it went to the wrong experts. A numerical gradient test now covers this case.
-- **MoE gradients on Vulkan** (`mul_mat_id_grad_as`, `mul_mat_id_grad_b`), compared with the CPU. The Vulkan backward
-  of the router (`get_rows` per token) added the gradients of all tokens into the first one; on Granite-3.1-1B-A400M
-  the gradient was about 90 times too large. It now handles every token, and the test covers this form.
-- **Flash attention backward on Vulkan:** training keeps flash attention on with Vulkan, as with the CPU and CUDA.
-- **Backward passes for cumsum, xIELU and swiglu_clamp**, on every backend.
-- **Faster decoding on the CPU with a quantized KV cache:** the threads split the KV positions for every cache type,
-  not only for f16; the TurboQuant trellis K types apply their rotation to the query once instead of to every K block.
+- **MoE gradients run on Vulkan** (`mul_mat_id_grad_as`, `mul_mat_id_grad_b`), compared with the CPU. The Vulkan
+  backward of the router (`get_rows` per token) added the gradients of all tokens into the first one; on
+  Granite-3.1-1B-A400M the gradient was about 90 times too large. It now handles every token, and the test covers this
+  form.
+- **Training keeps flash attention on with Vulkan**, as with the CPU and CUDA.
+- **cumsum, xIELU and swiglu_clamp have backward passes** on every backend.
+- **The CPU decodes faster with a quantized KV cache.** The threads split the KV positions for every cache type, not
+  only for f16; the TurboQuant trellis K types apply their rotation to the query once instead of to every K block.
   Qwen3.5-0.8B at 4k context on 6 threads: `q8_0` 31.5 to 35 t/s, `ktq2`/`vtq2` 5.1 to 8.6 t/s.
-- **LoRA training keeps the model memory-mapped:** only full training, which changes the weights, loads them into
+- **LoRA training keeps the model memory-mapped.** Only full training, which changes the weights, loads them into
   private memory. The base weights of a LoRA run stay in the page cache and are shared with a server on the same file;
   on the CPU with Qwen3.5-0.8B the private memory drops by the size of the model, and the adapter is bit-identical.
 
@@ -184,62 +184,62 @@
 - **Fine-tuning on the CPU: MoE models train again.** The CPU softmax backward could write its result over its own
   input when the graph allocator placed it there; the router gradients of MoE models then became infinite in the
   first step. A new test runs every operation that may take over the memory of an input that way, on every backend.
-- **Fine-tuning without flash attention** works on models with a sparse attention indexer: the selection mask is
+- **Fine-tuning works without flash attention on models with a sparse attention indexer.** The selection mask is
   piecewise constant and no longer asks for a gradient. Floor, ceil, round and trunc, piecewise constant as well, pass
   no gradient instead of stopping the backward pass.
-- **Training examples longer than the window** keep their prompt: such an example starts a window of its own, and every
+- **Training examples longer than the window keep their prompt.** Such an example starts a window of its own, and every
   further window of it begins with the prompt and the tokens just before its new part. On a list task with long
   examples the share of correct entries rose from 93 % (84-99 % over three data orders) to 99 % (98.8-99.96 %). The
   loader warns about such examples and names the context that would hold them whole ([fine-tuning](docs/finetune.md#examples-longer-than-the-window)).
-- **CPU operations on permuted views:** mean, argmax, leaky ReLU, get rows and argsort read the elements of a row as if
-  they were adjacent and gave wrong values for a transposed or permuted input, and the sum of all elements stopped
-  with an assertion. They now read every element through its stride, and a new test compares every backend on such
-  views.
-- **GPU operations on permuted views:** with Vulkan, get rows from a permuted source and accumulating into a view with
-  swapped dimensions (the gradient of a permuted view) gave wrong values; with CUDA, argmax, count equal, leaky ReLU,
-  argsort and top-k stopped the program on such a source. These cases now run on another backend.
-- **`test-llama-archs` in release builds:** it did not load the backends of builds that load them at runtime and
-  skipped every model without failing; `hrm_text` no longer takes `-sm tensor`, which it does not support.
-- **`-sm tensor` with Vulkan** loads and runs: weights split along rows are copied in one transfer per block, and the
+- **CPU ops read permuted views correctly.** Mean, argmax, leaky ReLU, get rows and argsort read the elements of a row
+  as if they were adjacent and gave wrong values for a transposed or permuted input, and the sum of all elements
+  stopped with an assertion. They now read every element through its stride, and a new test compares every backend on
+  such views.
+- **GPU ops on permuted views fall back to another backend.** With Vulkan, get rows from a permuted source and
+  accumulating into a view with swapped dimensions (the gradient of a permuted view) gave wrong values; with CUDA,
+  argmax, count equal, leaky ReLU, argsort and top-k stopped the program on such a source.
+- **`test-llama-archs` runs in release builds.** It did not load the backends of builds that load them at runtime and
+  skipped every model without failing. `hrm_text` no longer takes `-sm tensor`, which it does not support.
+- **`-sm tensor` loads and runs with Vulkan.** Weights split along rows are copied in one transfer per block, and the
   per-device views of the weights use the right buffer. It is slower than `-sm layer` with Vulkan, since the fast host
   reduction exists only for CUDA ([tensor split](docs/tensor-split.md)).
-- **`-sm tensor` stays stable over long runs:** the CUDA graph cache is bounded (`GGML_CUDA_GRAPH_CACHE`, default 256)
+- **`-sm tensor` stays stable over long runs.** The CUDA graph cache is bounded (`GGML_CUDA_GRAPH_CACHE`, default 256)
   and keys graphs by their content, so repeated shapes reuse their graph; the per-device tensors of the split are
   reused instead of filling the 1 GB arena; the first token of a run is computed like all later ones (the device
   backend now optimizes the graph of the split as well).
 
 ## 2026-12-07
 
-- **Qwen4-35B-A3B on two GPUs with `-sm tensor`:** both GPUs work on every token, decoding about 15 % faster than
-  `-sm layer` on two RTX 2060 ([tensor split](docs/tensor-split.md#qwen4-35b-a3b)). Small sums between the GPUs take a
-  single write and read across the link, mat-vecs that read the same activations quantize them once, and short rows
+- **Qwen4-35B-A3B decodes about 15 % faster with `-sm tensor` than with `-sm layer`** on two RTX 2060
+  ([tensor split](docs/tensor-split.md#qwen4-35b-a3b)). Both GPUs work on every token. Small sums between the GPUs take
+  a single write and read across the link, mat-vecs that read the same activations quantize them once, and short rows
   (the expert down projection when split) use a kernel that keeps all threads busy; the results stay the same.
-- **`-sm tensor` needs no environment variables:** CUDA graphs, the host reduction and bf16 transfers are the default
+- **`-sm tensor` needs no environment variables.** CUDA graphs, the host reduction and bf16 transfers are the default
   there. Prompts are read about 15 % faster: large sums between the GPUs go through the copy engines, which keep both
   directions of a slow PCIe link busy.
-- **Long contexts with sparse attention:** the indexer reads its pooled keys in place instead of copying all of them
-  for every token, and its top-k selection is deterministic, so repeated runs with a long prompt give the same text
-  (before, ties among equal scores could be picked differently, also on the two GPUs of a split).
+- **Sparse attention reads long contexts in place and gives the same text on every run.** The indexer reads its pooled
+  keys in place instead of copying all of them for every token, and its top-k selection is deterministic (before, ties
+  among equal scores could be picked differently, also on the two GPUs of a split).
 
 ## 2026-12-06
 
-- **Vulkan: the TurboQuant KV cache types and Qwen4.** The Vulkan backend is now upstream's current one, extended
+- **Vulkan runs the TurboQuant KV cache types and Qwen4.** The Vulkan backend is now upstream's current one, extended
   with the codebook and trellis cache types (quantized on the GPU, read directly by flash attention) and the Qwen4 ops.
   Accuracy matches CUDA on the same model; on an RTX 2060 prompt processing is 3-4 % faster and decode 7-18 % slower
   than CUDA ([Vulkan](docs/vulkan.md)).
-- **Qwen4-35B-A3B with 256k context on one 12 GB GPU** (UD-IQ2_XXS, `ktq2_1`/`vtq2_1`, 10 expert layers in RAM):
-  with sparse attention a prompt now expands to f16 only the cache rows its queries can see instead of the whole cache,
+- **Qwen4-35B-A3B runs with 256k context on one 12 GB GPU** (UD-IQ2_XXS, `ktq2_1`/`vtq2_1`, 10 expert layers in RAM).
+  With sparse attention a prompt now expands to f16 only the cache rows its queries can see instead of the whole cache,
   which keeps the memory flat over the context and makes long prompts faster ([models](docs/models.md#qwen4-35b-a3b-qwen4exp)).
-- **New web interface: Llama Chat from upstream** (ui/apps/chat) replaces the web UI from May. New: model manager with
-  Hugging Face search and download, agent trace, slash commands and @mentions, Mermaid and SVG previews, context gauge,
-  conversation compaction, archive, groups and tabs, search, voice messages and dictation, settings with essentials and
-  advanced. It is named llama-tq and has an About page with version, sources and license.
-- **Replies survive a dropped connection:** a chat completion with an `X-Conversation-Id` keeps generating after a
+- **The web UI is now Llama Chat from upstream** (ui/apps/chat) and replaces the web UI from May. It brings a model
+  manager with Hugging Face search and download, an agent trace, slash commands and @mentions, Mermaid and SVG previews,
+  a context gauge, conversation compaction, archive, groups and tabs, search, voice messages and dictation, and
+  settings with essentials and advanced. It is named llama-tq and has an About page with version, sources and license.
+- **Replies survive a dropped connection.** A chat completion with an `X-Conversation-Id` keeps generating after a
   disconnect, and the interface reattaches to it (resumable streams from upstream).
-- **`/models/sse` on a single-model server** reports the model state, also while it loads.
-- **`--suppress-scripts cjk,cyrillic`** (and `suppress_scripts` per request) keeps a model from slipping into another
-  script mid-answer, such as Chinese characters in a German reply: every token that starts a character of these scripts
-  is banned. Scripts: cjk, cyrillic, greek, hebrew, arabic, thai, indic.
+- **`/models/sse` reports the model state on a single-model server**, also while it loads.
+- **`--suppress-scripts` keeps a model from slipping into another script.** `--suppress-scripts cjk,cyrillic` (or
+  `suppress_scripts` per request) bans every token that starts a character of these scripts, such as Chinese
+  characters in a German reply. Scripts: cjk, cyrillic, greek, hebrew, arabic, thai, indic.
 
 ## 2026-11-01
 
