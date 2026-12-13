@@ -25,8 +25,8 @@ llama-server -m Ternary-Bonsai-2-27B-PTQ1_0.gguf \
   --jinja --reasoning off
 ```
 
-Decode (2026-10-04): 34 t/s short, 28 t/s at 23k, 22 t/s at 74k. One slot with f16 KV (2026-10-03): 200k context, 40 t/s
-short, 21.6 t/s at 171k.
+Decode (2026-10-04): 34 t/s short, 28 t/s at 23k, 22 t/s at 74k. One slot with f16 KV and tensor split (2026-10-03): 200k context, 37.8 t/s
+short, 21.6 t/s at 171k ([bonsai-ternary.md](bonsai-ternary.md)).
 
 ## Qwen3.8-27B (hybrid, Gated DeltaNet)
 
@@ -41,7 +41,8 @@ llama-server -m Qwen3.8-27B-UD-Q4_K_M.gguf \
   -ctk ktq4_1 -ctv vtq4_1 --no-tq-deferred-k --jinja
 ```
 
-Decode (2026-10-04): 22.5 t/s short, 17.2 t/s at 118k. Prefill 190–250 t/s. With f16 KV the context ends at 72k (24 t/s short).
+Decode (2026-10-04): 22.5 t/s short, 17.1 t/s at 74k. Prefill 170–255 t/s. With f16 KV and `-sm tensor` the context ends at
+96k (2026-10-05: 24.7 t/s short, 23.2 t/s at 44k).
 
 With the MTP layer of the model (faster on code and rewrites, [benchmarks](benchmarks/README.md#speculative-decoding-two-gpus)),
 two slots of 98k context (11.1 GB per GPU):
@@ -173,7 +174,7 @@ llama-server -m K2-Horizon-MoVA-36B-A4B-Q3_K_M.gguf \
 The KV accuracy of this model has not been measured with the cache quantized in prefill; if accuracy matters more than
 context, use `-ctk q8_0 -ctv vtq4_1` ([turboquant.md](turboquant.md#accuracy)).
 
-Decode (2026-10-04): 47 t/s short, 22 t/s at 40k. Prefill 650 t/s short, 416 t/s at 38k.
+Decode (2026-10-04): 47 t/s short, 21 t/s at 21k. Prefill 640 t/s short, 335 t/s at 21k (`llama-bench` pp512: 862 t/s).
 
 ## Qwen3-Coder-Next (`UD-TQ1_0`)
 

@@ -94,8 +94,8 @@ kimi-linear, llama, gemma3, deepseek2.
   | short | 22.6 t/s |
   | 36k tokens | 19.4 t/s |
 
-  Prompt processing stays at about 68 tokens/s however long the prompt (the CPU computes the
-  down experts), so a 36k-token prompt takes about 9 minutes. The server cannot reuse a cached
+  Prompt processing stays at about 68-78 tokens/s however long the prompt (the CPU computes the
+  down experts; two runs gave 68 and 78, to be re-measured), so a 36k-token prompt takes about 8-9 minutes. The server cannot reuse a cached
   prompt that ends exactly where the new one ends: the recurrent layers have no state for the
   last token, so it processes the prompt again.
 

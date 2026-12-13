@@ -108,10 +108,11 @@ that are not in the training data, partly asked in phrasings never trained ([fin
 - [x] The flash attention cases of `test-backend-ops` pass to the end (7338 of 7338, RTX 2060, 2026-12-10).
 - [x] `test-llama-archs` passes for every architecture (RTX 2060). The small random Muse Spark model failed until
   2026-12-09: f32 matrix products rounded to f16 and `tanh` lost small inputs ([vulkan.md](vulkan.md)).
-- [ ] `-sm tensor` decodes slower than `-sm layer` (Qwen4-35B-A3B, two RTX 2060: 44.8 against 47.5 t/s); its prompt
+- [ ] `-sm tensor` decodes slower than `-sm layer` (Qwen4-35B-A3B, two RTX 2060, 2026-12-12: 44.8 against 47.5 t/s); its prompt
   processing reaches 920 t/s against 820 to 1060 t/s with `-sm layer` (384 t/s before 2026-12-12, when the experts'
   outputs were reduced before their sum). The partial sums go through host memory since 2026-12-11 (decoding 16.2 t/s before). With CUDA,
-  `-sm tensor` is faster than `-sm layer` (prompt 1167 against 1130, decoding 72.5 against 65 t/s).
+  `-sm tensor` is faster than `-sm layer` (same run: prompt 1167 against 1130, decoding 72.5 against 65 t/s; `llama-bench`
+  values in [tensor-split.md](tensor-split.md#qwen4-35b-a3b)).
 - [ ] Decoding is slower than CUDA on an RTX 2060: 7 % on Qwen3-4B (prefill 3 % faster) and 18 % on Qwen4-35B-A3B
   UD-IQ2_XXS on one GPU ([vulkan.md](vulkan.md), 2026-12-06); 25 % on Qwen4-35B-A3B UD-IQ4_XS on two GPUs with
   `-sm layer` (Vulkan 49.1 against CUDA 65.8 t/s; Vulkan 46.6 before the kernel choice for Turing of 2026-12-11). The `iq4_xs` expert products take about
@@ -147,7 +148,7 @@ that are not in the training data, partly asked in phrasings never trained ([fin
 - [x] Products of f32 tensors (LoRA matrices, gradients) run in f32 since 2026-12-09; before, they rounded to f16 and
   lost small gradients. `MUL_MAT` 1261 of 1261 and `MUL_MAT_ID` 847 of 847 on RTX 2060 and RTX 3060, also with tiny
   activations.
-- [ ] 1.23 to 1.8 times slower than CUDA on the same GPU (Qwen3.5-0.8B LoRA 0.51 against 0.41 s per step of 512 tokens,
+- [ ] 1.23 to 1.8 times slower than CUDA on the same GPU (Qwen3.5-0.8B LoRA 0.51 against 0.41 s per step of 512 tokens, to be re-measured,
   Granite-4.0-H-350M 182 against 100 s for a run, [finetune.md](finetune.md);
   5 times before 2026-12-11, when CUDA took 0.48 s). The input gradients of the matrix products against quantized
   weights are the largest part (both on the tensor cores in scaled f16; the product with the output head takes 35 ms
