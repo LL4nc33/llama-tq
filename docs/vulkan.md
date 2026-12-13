@@ -15,14 +15,14 @@ of the models this fork adds (Qwen4).
 - **Qwen4 (sparse attention, hyper-connections)**: the indexer, the top-k mask and the hyper-connection ops have
   Vulkan shaders. The folded gate activations of the gated delta net stay CUDA/CPU only; on Vulkan the model uses the
   plain delta net op.
-- **Multi-GPU**: works through Vulkan device selection (`--main-gpu`,
-  `--tensor-split`).
+- **Multi-GPU**: select the devices with `--device` (or `GGML_VK_VISIBLE_DEVICES`), then `--main-gpu` and
+  `--tensor-split`.
 
 ## When Vulkan helps
 
 | GPU class                  | CUDA vs Vulkan |
 |----------------------------|----------------|
-| **RTX 2060 (Turing)**      | measured: CUDA leads by 7-18 % on decode on one GPU (25 % with Qwen4-35B-A3B on two, [status](status.md#vulkan-inference)), Vulkan by 3-4 % on prompt processing (table below) |
+| **RTX 2060 (Turing)**      | measured: CUDA leads by 7-18 % on decode on one GPU (25 % with Qwen4-35B-A3B UD-IQ4_XS on two with `-sm layer`, [status](status.md#vulkan-inference)), Vulkan by 3-4 % on prompt processing (table below) |
 | Other NVIDIA generations   | not measured with this fork |
 | AMD, Intel Arc             | no CUDA path; Vulkan, ROCm or SYCL are the GPU options |
 | Apple Silicon              | Metal is upstream code; this fork has not measured it |
@@ -98,16 +98,15 @@ JOBS=8 ./scripts/build-vulkan.sh llama-server
 
 ## Running
 
-Vulkan binaries auto-detect available devices on startup. With LunarG SDK
-and the modern shaderc, expect a Turing device line like (the fields differ between versions):
+Vulkan binaries auto-detect available devices on startup; with `-v` (`--verbose`) they print one line per device. With
+the LunarG SDK and a current driver, expect a Turing device line like (the fields differ between versions):
 
 ```
 ggml_vulkan: 0 = NVIDIA GeForce RTX 2060 (NVIDIA) | uma: 0 | fp16: 1 | bf16: 1 | warp size: 32 | shared memory: 49152 | int dot: 1 | matrix cores: NV_coopmat2
 ```
 
-`bf16: 1`, `int dot: 1`, and `matrix cores: NV_coopmat2` are all
-dependent on the modern shaderc — if any of them say `0` or
-`KHR_coopmat`, the shaderc on the host is too old.
+`bf16: 1`, `int dot: 1`, and `matrix cores: NV_coopmat2` depend on the driver and on a shaderc new enough to build
+those shaders: if any of them say `0` or `KHR_coopmat`, update the driver or the shaderc on the build host.
 
 To restrict to one GPU:
 
@@ -117,7 +116,7 @@ GGML_VK_VISIBLE_DEVICES=0 ./build-vulkan/bin/llama-bench -m model.gguf -ngl 99 -
 
 ## Caveats
 
-- Fine-tuning follows the losses of the CPU and CUDA and takes 1.23 to 1.8 times the time of CUDA on the same GPU
+- Fine-tuning gives the same losses as the CPU and CUDA backends and takes 1.23 to 1.8 times the time of CUDA on the same GPU
   (Qwen3.5-0.8B, Granite-4.0-H-350M); the backward ops of the tested models run on the GPU. Products with f32 operands (LoRA matrices, gradients) run in f32 since 2026-12-09; on
   MoE models the first steps differed from the CPU by a few percent before that ([fine-tuning](finetune.md#known-issues)).
 - `-sm tensor` sums the partial results of the GPUs through host memory (since 2026-12-11; before, every sum went
@@ -132,8 +131,8 @@ GGML_VK_VISIBLE_DEVICES=0 ./build-vulkan/bin/llama-bench -m model.gguf -ngl 99 -
   require a DP4A MMVQ shader for IQ2_XXS (sign-flip makes packed-int-dot
   non-trivial — see `mul_mat_vecq_funcs.glsl` for the IQ1_S/M reference).
 - On heterogeneous systems (NVIDIA + AMD + Intel in one box) Vulkan will
-  enumerate every visible device. Use `-mg`/`-ts` to keep things
-  deterministic.
+  enumerate every visible device. Select the ones to use with `-dev`
+  (or `GGML_VK_VISIBLE_DEVICES`); `-mg` sets the main GPU and `-ts` the split.
 
 ## Verified on
 

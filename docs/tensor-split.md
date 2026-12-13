@@ -24,7 +24,7 @@ llama-server -m model.gguf -ngl 99 -fa on -sm tensor -fit off -c 65536 -ctk q8_0
 | `GGML_CUDA_HOST_ALLREDUCE_CE=0` | the flag protocol also for large sums; a number above 1 sets where large sums start (default 262144 values) |
 | `GGML_CUDA_FORCE_GRAPHS=1` or `0` | CUDA graphs on or off whatever the split and the GPU |
 | `GGML_CUDA_GRAPH_CACHE=n` | how many CUDA graphs a device keeps (default 256); with `-sm tensor` every part of every batch shape has its graph, the least recently used ones go first |
-| `GGML_CUDA_P2P=1` | enables peer access between the GPUs (any value does, `0` included; unset means off); off by default, because on boards with x16/x4 slots it routes traffic over the slow link (MoE prompt processing on Qwen3.6-35B-A3B was about 14 % slower) |
+| `GGML_CUDA_P2P` | enables peer access between the GPUs when set to any value, `0` included; unset (the default) means off, because on boards with x16/x4 slots it routes traffic over the slow link (MoE prompt processing on Qwen3.6-35B-A3B was about 14 % slower) |
 
 Qwen3.8-27B Q4_K_M on two RTX 2060, in t/s; with MTP the better draft length per text
 ([benchmarks](benchmarks/README.md#speculative-decoding-two-gpus)):

@@ -4,8 +4,6 @@
 // Feature-flag gated by `FATTN_VTQ2_CACHED` (default OFF). When OFF, this
 // header is still compilable but the kernel is never dispatched.
 //
-// Triton ref: ~/workspace/llama-tq/triton-autoresearch/variants_r3.py
-//
 // Key difference from `fattn_vec` (legacy):
 //   Legacy: each thread independently calls `dequantize_V_vtq_2` per V-row
 //           per inner-loop iteration. `vtq_trellis_table_storage[state]`

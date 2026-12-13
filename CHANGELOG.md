@@ -8,8 +8,8 @@
 - **Longer contexts on one GPU for Qwen4-35B-A3B.** The indexer cache of the sparse attention follows a quantized
   attention cache in `q8_0` (before: always f16, as large as the attention cache itself): 680 instead of about 1280 MiB
   at 256k, perplexity and the long-context needle tests unchanged. 512k now fits one RTX 2060 12 GB.
-- **CPU: AVX2 dequantization of MXFP4 weights** (contributed by Denis Konovalov): 1.5 to 3.3 times faster rows of gpt-oss
-  weights in the CPU ops that dequantize whole rows, which took about half of the CPU time of a gpt-oss LoRA run. A
+- **CPU: AVX2 dequantization of MXFP4 weights** (contributed by Denis Konovalov): the CPU ops that dequantize whole
+  rows of gpt-oss weights, about half of the CPU time of a gpt-oss LoRA run, are 1.5 to 3.3 times faster. A
   gpt-oss-20B LoRA run on the CPU only (Xeon E5-2697 v4, 18 threads) takes 23:10 instead of 30:37 (1.32 times as
   fast) with the same loss and accuracy, one run each. It runs in the CPU backend variants with AVX2; other CPUs keep
   the scalar code.

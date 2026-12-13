@@ -44,12 +44,12 @@ A line that is not JSON or has neither `messages` nor `text` stops the run with 
 cannot render is skipped with its line number, a chat without an assistant turn is skipped and counted. Each
 assistant turn is trained as the server would have generated it, after the prompt up to that turn: in place in the
 whole conversation when that renders the turn and everything before it the same way, otherwise on its own after its
-prompt. That happens in agent traces, where templates keep the reasoning of a turn only after the last user message;
-the loader says how many answers it trained this way. The last assistant turn is trained after the generation prompt
+prompt. This happens in agent traces, where templates keep the reasoning of a turn only after the last user message;
+the loader logs how many answers it trained on their own after their prompt. The last assistant turn is trained after the generation prompt
 exactly as the server renders it (Gemma 4 with reasoning off adds an empty thought channel only there). With
 `--reasoning off` the `reasoning_content` of the examples is left out, as the model writes none then.
-`LLAMA_FINETUNE_SHOW_MASK=1` prints the start of the data with the trained spans in `[[ ]]` (a number instead of 1 sets
-how many tokens). Any file whose name does not end in `.jsonl` is plain text and trains on every token.
+`LLAMA_FINETUNE_SHOW_MASK=1` prints the start of the data with the trained spans in `[[ ]]` (the first 400 tokens; a number
+above 1 sets how many). Any file whose name does not end in `.jsonl` is plain text and trains on every token.
 
 **Train with the `--reasoning` setting you serve with.** The template renders the prompt differently
 with thinking on or off (Gemma 4 adds `<|think|>` to the system turn, Qwen changes the generation
@@ -59,7 +59,7 @@ prompt), and an adapter trained on one form only partly transfers to the other.
 
 | Option | Effect |
 |---|---|
-| `--lora-train-target REGEX` | Create a LoRA pair for every model tensor matching the regex (3D expert tensors get one pair per expert). All model tensors stay frozen; only the adapter trains. |
+| `--lora-train-target REGEX` | Create a LoRA pair for every model tensor matching the regex (3D expert tensors get one 3D pair with a slice per expert). All model tensors stay frozen; only the adapter trains. |
 | `--lora-train-rank N`, `--lora-train-alpha A` | Rank (default 16) and alpha (default 32); the adapter scale is alpha / rank. |
 | `-opt adamw\|sgd`, `-lr`, `-wd`, `--epochs`, `-val-split` | Optimizer (AdamW keeps two moments per trained value), learning rate (default 1e-5), weight decay (default 0), epochs (default 2), share of the data used for validation (default 0.05). |
 | `--lr-warmup N` | Raise the learning rate linearly over the first N optimizer steps (default 0). After the warmup the learning rate stays constant unless `-lr-min` is set. |
@@ -83,7 +83,7 @@ keeps the previous consistent checkpoint.
 Full training turns memory mapping off, since it updates the weights in place; LoRA training keeps it, so the base
 weights stay in the page cache instead of private memory (a server on the same model file shares those pages).
 Training uses an F32 KV cache and disables CPU weight repacking. Flash attention
-is on by default on CPU, CUDA and Vulkan (it saves the attention probabilities of every layer at the same speed, see
+is on by default on CPU, CUDA and Vulkan (it does not store the attention probabilities of every layer, at the same speed, see
 below) and off when another GPU backend is present; `-fa on`/`-fa off` overrides. The CUDA and Vulkan flash attention
 backward take head sizes up to 576 with F16/F32 K/V (Gemma 4 global layers: 512, MLA: 576/512); larger heads run it on
 the CPU. With `-ngl 0` op offload is turned off,
@@ -137,7 +137,7 @@ comparable. Data generator, prompts, conventions,
 the exact training input, evaluation script and the PyTorch reference are in
 [examples/training/termine](../examples/training/termine/README.md).
 
-All 14 evaluated models reach 100 % exact match on the held-out examples, some only after tuning the learning rate or the
+All 14 evaluated models (the 13 named here and Qwen4-35B-A3B) reach 100 % exact match on the held-out examples, some only after tuning the learning rate or the
 number of epochs (the table lists every run, including the ones that stopped below 100 %): Qwen3-4B, Qwen3.5-0.8B, Qwen3.8-27B, Qwen3.8-Flash-Next, Qwen3.6-35B-A3B,
 Ternary-Bonsai-2-27B, K2-Horizon-MoVA-36B-A4B, Kolibri-1, Gemma-4-12B, Gemma-4-26B-A4B, gpt-oss-20b, Ministral-3-3B,
 Granite-4.0-H-350M (Mamba-2 hybrid, also with Vulkan).
@@ -243,7 +243,7 @@ per-step overhead that the fixes removed had dominated (396 s before).
 otherwise the scheduler copies every host expert the training graph uses to the GPU at once. The host
 experts then run forward and backward on the CPU (Kolibri-1 Q3_K_S, 31.5 GiB, experts of 32 of 50 layers in
 host memory: ~52 s per 256-token window). Use `--checkpoint-every` for such runs: a run without checkpoints loses
-all progress when it is interrupted; `--checkpoint-every 20` keeps a resumable checkpoint every 20 windows. Serve
+all progress when it is interrupted; `--checkpoint-every 20` keeps a resumable checkpoint every 20 training ubatches. Serve
 the adapter with the same placement (`-ot` for the host experts, small `-ub`): `--lora` adds compute buffers
 that an automatic placement made without the adapter does not reserve.
 

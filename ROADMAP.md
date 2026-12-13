@@ -10,7 +10,7 @@ the history in the [changelog](CHANGELOG.md).
 | **TurboQuant KV cache** | `ktq*` (K) and `vtq*` (V) cache types, codebook (`*_1`) and trellis (short names `ktq2`-`ktq4`, `vtq2`-`vtq4`); every K/V pair of them, f16, `q8_0`, `q5_0` and `q4_0` runs on CUDA, with GQA, vector and tensor-core decode kernels (CUDA sm_75+), and on Vulkan. | [turboquant.md](docs/turboquant.md), [vulkan.md](docs/vulkan.md) |
 | **Fine-tuning on quantized models** | LoRA directly on quantized GGUFs: attention, MoE experts, Gated DeltaNet and hyper-connection layers, flash attention backward, gradient checkpointing, chat JSONL with loss mask, resume, models larger than VRAM, quantization-aware training on the GPU, backward passes for GELU, every GLU form and Mamba; 13 evaluated models at 100 % on the held-out test task with CUDA; the CPU and Vulkan train to the same result on the models tested there. | [finetune.md](docs/finetune.md) |
 | **Tensor split without P2P** | `-sm tensor` across GPUs without peer access or NCCL, partial sums reduced through pinned host memory. | [tensor-split.md](docs/tensor-split.md) |
-| **Speculative decoding** | MTP drafts from the model's own head (Qwen3.5/3.6, several slots), n-gram modes, DFlash / DFlash2 block diffusion; verify batches of 2-16 queries read the quantized KV cache directly. A vision projector can be loaded next to it (requests with images run without speculation). | [speculative.md](docs/speculative.md) |
+| **Speculative decoding** | MTP drafts from the model's own head (Qwen3.5/3.6/3.8, several slots) or from a separate assistant model (Gemma 4), n-gram modes, DFlash / DFlash2 block diffusion; verify batches of 2-16 queries read the quantized KV cache directly. A vision projector can be loaded next to it (requests with images run without speculation). | [speculative.md](docs/speculative.md) |
 | **Ternary weights** | `PQ2_0` / `PTQ1_0` group-128 ternary types with Hadamard-rotated activations, CUDA mat-vec / MMQ kernels. | [models.md](docs/models.md) |
 | **More architectures** | Kolibri-1 as `kolibri1` (upstream names it `bienenelfe1` since 2026-12-10), K2-Horizon-MoVA-36B-A4B, Qwen3.8, Qwen3.8-Flash-Next and Ternary-Bonsai-2; all but Ternary-Bonsai-2 are now also in upstream. | [models.md](docs/models.md) |
 | **Automatic placement** | `-fit` (on by default) places layers, experts in RAM and context to the free device memory. | [models.md](docs/models.md) |
@@ -32,9 +32,10 @@ the history in the [changelog](CHANGELOG.md).
   not implemented).
 - **Prefill of Qwen4-35B-A3B:** the upstream prefill changes for this model of December (sparse attention over K/V
   row lists, fused hyper-connection and Gated DeltaNet ops); long prompts prefill slower than current upstream.
-- **Fine-tuning:** a faster CPU path and layer prefetch for experts in RAM; fewer small kernels on Turing; the two
-  remaining models of the evaluation after the gradient fixes of 2026-12-09. → [finetune.md](docs/finetune.md)
-- **Releases:** the Blackwell archive with CUDA 12.8 (builds since the CUDA code no longer uses relocatable device code),
+- **Fine-tuning:** a faster CPU path and layer prefetch for experts in RAM; fewer small kernels on Turing; Ternary-Bonsai-2-27B and
+  Qwen3.8-Flash-Next trained again after the gradient fixes of 2026-12-09. → [finetune.md](docs/finetune.md)
+- **Releases:** the Blackwell archive built with CUDA 12.8 instead of 12.9 (possible since the CUDA code no longer uses
+  relocatable device code),
   a CUDA release for arm64 (GH200, DGX Spark).
 - **Vulkan:** tests on AMD and Intel GPUs; decoding as fast as CUDA on the same GPU. → [vulkan.md](docs/vulkan.md)
 - **TurboQuant on the CPU:** AVX-512 and NEON kernels; the trellis and `_3s` types still decode 29 % slower than `q8_0`

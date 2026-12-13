@@ -218,7 +218,7 @@ gains the most, at long context draft max 3. One GPU, Gemma 4 12B and Qwen3.6-35
   so `--spec-type draft-mtp` alone is enough.
 - Draft length: dense models gain from long drafts on code and rewrites (7 on Gemma 4 12B); prose gains little beyond
   draft max 3. On the MoE Qwen3.6-35B-A3B, MTP gains on code and rewrites with draft max 3 but little on prose (+3 %
-  with draft max 1, even with draft max 3), so for chat that is mostly prose it hardly pays.
+  with draft max 1, +0.3 % with draft max 3), so for chat that is mostly prose it hardly pays.
 - `LLAMA_MTP_DECAY=1.0` (the same `--draft-p-min` for every draft position) against the default 0.70 (2026-10-20, before the
   activation-sum fix of [2026-10-21](../CHANGELOG.md#2026-10-21)): on Gemma 4 12B with draft max 7 faster on prose and
   rewrites (+11 %) and within 2 % on code, on Qwen3.8-27B with draft max 3 faster on all three prompts, on

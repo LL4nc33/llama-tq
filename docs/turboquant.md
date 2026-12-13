@@ -308,7 +308,7 @@ tokens, `-fa on`) with the cache really quantized during prefill (`--no-tq-defer
 better; in brackets the share of positions where the most likely token is unchanged. Measured 2026-10-21 on two RTX
 2060 with the activation-sum fix of that day ([CHANGELOG](../CHANGELOG.md#2026-10-21)). It lowered the noise floor
 (Qwen3-4B 0.0030 → 0.00065, Gemma 4 0.32 → 0.15) and with it the small values; the ranking of the KV types stayed the
-same apart from near-ties. A new run of 2026-11-27 gives Qwen3-4B values within a few percent of these
+same apart from near-ties. A new run of 2026-11-27 gives Qwen3-4B values within about 10 % of these
 ([benchmarks](benchmarks/README.md#kv-cache-types-against-q4_0-one-gpu)). On gpt-oss (head size 64) the trellis types fall back to the codebook types of the same bits;
 on Gemma 4 12B and Qwen3.8-27B they were measured later against `q4_0` ([benchmarks](benchmarks/README.md#kv-cache-types-against-q4_0-one-gpu), 2026-11-27; see also the retrieval test on Gemma 4 26B below). Before the fix, the Qwen3-4B column
 was repeated on an RTX A40, RTX 4090 and RTX 5090 (release tree of 2026-10-16): every pair within ±6 % of two RTX 2060.
@@ -624,7 +624,7 @@ All scaled by `1/√32`. CPU constants: `PQ_CODEBOOK_*BIT`. CUDA constants: `PQ_
 | `ggml/src/ggml-cuda/fattn-mma-ktq.{cu,cuh}` | MMA-KTQ tensor-core split-dequant path (CC ≥ 7.5). |
 | `ggml/src/ggml-cuda/set-rows.cu`           | KV cache write: `k_set_rows_pq`, `k_set_rows_pq_warp`, trellis encoder instances. |
 | `ggml/src/ggml-cuda/trellis-encode.cuh`    | CUDA trellis encoder (full Viterbi over butterflies): DP rows in shared memory for L <= 14, in registers with a shared exchange buffer for L = 16; the 128-point rotation of `ktq*_3s`. |
-| `ggml/src/ggml-cuda/trellis.cu`            | Trellis code table per device and encoder backtrack pool per device and L (L = 12: 32 MiB, L = 16: 2 MiB per SM). |
+| `ggml/src/ggml-cuda/trellis.cu`            | Trellis code table per device and encoder backtrack pool per device and L (L = 12: 128 KiB slots, 32 MiB; L = 16: 2 MiB slots, at least one per SM). |
 | `ggml/src/ggml-cuda/convert.cu`            | CUDA dequant dispatch (contiguous + NC) for KTQ (incl. `ktq*_3s`) + all VTQ families. |
 | `ggml/src/ggml-quants.c`                   | CPU quantize/dequantize for KTQ + VTQ (incl. the trellis `ktq*_3s`); shared `PQ_CODEBOOK_*` constants. |
 | `src/llama-kv-cache.cpp`                   | Per-layer cache types (layer and sink protection, trellis head-size fallback), deferred K/V staging, V rotation. |

@@ -53,9 +53,9 @@ that are not in the training data, partly asked in phrasings never trained ([fin
 - [x] Chat data with a loss mask, examples longer than the window; tool calls and reasoning are read like a request to
   the server, and a template that drops them is reported instead of training an empty answer (2026-12-09).
 - [x] Gradient clipping, validation split, early stop.
-- [ ] Of the runs before the gradient fixes of 2026-12-09, Qwen4-35B-A3B (94 % → 100 %), Qwen3.5-0.8B, Qwen3.6-35B-A3B
-  (the task matrix, and LoRA on its MoE experts: 100 %), and Qwen3.8-27B (100 %) were run again (two RTX 2060,
-  2026-12-10); Qwen3.8-Flash-Next and Ternary-Bonsai-2-27B are not.
+- [ ] Re-runs after the gradient fixes of 2026-12-09: open for Qwen3.8-Flash-Next and Ternary-Bonsai-2-27B; done for
+  Qwen4-35B-A3B (94 % → 100 %), Qwen3.5-0.8B, Qwen3.6-35B-A3B (the task matrix, and LoRA on its MoE experts: 100 %) and
+  Qwen3.8-27B (100 %) (two RTX 2060, 2026-12-10).
 - [x] Plain GELU (tanh, erf, quick) and every GLU feed-forward form, split or fused into one tensor, have a backward
   pass (2026-12-09).
 - [x] Multi-turn chats and agent traces train each answer after the prompt it was generated from, also where the
@@ -107,13 +107,13 @@ that are not in the training data, partly asked in phrasings never trained ([fin
 - [x] The flash attention cases of `test-backend-ops` pass to the end (7338 of 7338, RTX 2060, 2026-12-10).
 - [x] `test-llama-archs` passes for every architecture (RTX 2060). The small random Muse Spark model failed until
   2026-12-09: f32 matrix products rounded to f16 and `tanh` lost small inputs ([vulkan.md](vulkan.md)).
-- [ ] `-sm tensor` decodes slower than `-sm layer` (Qwen4-35B-A3B, two RTX 2060: 44.8 against 47.5 t/s; the prompt
-  is about as fast, 920 against 820 to 1060 t/s, 384 before 2026-12-12, when the experts' outputs were reduced before
-  their sum). The partial sums go through host memory since 2026-12-11 (decoding 16.2 t/s before). With CUDA,
+- [ ] `-sm tensor` decodes slower than `-sm layer` (Qwen4-35B-A3B, two RTX 2060: 44.8 against 47.5 t/s); its prompt
+  processing reaches 920 t/s against 820 to 1060 t/s with `-sm layer` (384 t/s before 2026-12-12, when the experts'
+  outputs were reduced before their sum). The partial sums go through host memory since 2026-12-11 (decoding 16.2 t/s before). With CUDA,
   `-sm tensor` is faster than `-sm layer` (prompt 1167 against 1130, decoding 72.5 against 65 t/s).
 - [ ] Decoding is slower than CUDA on an RTX 2060: 7 % on Qwen3-4B (prefill 3 % faster) and 18 % on Qwen4-35B-A3B
   UD-IQ2_XXS on one GPU ([vulkan.md](vulkan.md), 2026-12-06); 25 % on Qwen4-35B-A3B UD-IQ4_XS on two GPUs with
-  `-sm layer` (49.1 against 65.8 t/s, 46.6 before the kernel choice for Turing of 2026-12-11). The `iq4_xs` expert products take about
+  `-sm layer` (Vulkan 49.1 against CUDA 65.8 t/s; Vulkan 46.6 before the kernel choice for Turing of 2026-12-11). The `iq4_xs` expert products take about
   twice the time of CUDA's, the `q6_K` products with one super block per row 1.6 times.
 - [ ] Not tested on AMD GPUs.
 - [ ] Not tested on Intel GPUs.

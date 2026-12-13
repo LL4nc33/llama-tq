@@ -12,7 +12,7 @@ Usage:
     python3 bench/sim/v8_unified_sim.py > /tmp/v8_sim.log 2>&1
 
 Output:
-    bench/sim/v8_unified_results.md  (table + GO/NO-GO gate decision)
+    a markdown results table with the GO/NO-GO gate decision, next to this script
 
 Constants are verified against ggml-common.h:
     QK_KTQ = 32, QK_VTQ = 32, QK_VTQ_TRELLIS = 128, VTQ_OUTLIER_K = 4

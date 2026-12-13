@@ -334,7 +334,7 @@ For more details, please refer to [multimodal documentation](../../docs/multimod
 
 ### Built-in tools support
 
-The server includes built-in tools that let the model read and search files, run shell commands, and write or edit files on the host by default (`read_file`, `file_glob_search`, `grep_search`, `exec_shell_command`, `write_file`, `edit_file`, `get_info`). Enable them only on machines you trust.
+The server includes built-in tools that let the model read and search files, run shell commands, and write or edit files on the host, or in the runtime set with `--tools-runtime` (`read_file`, `file_glob_search`, `grep_search`, `exec_shell_command`, `write_file`, `edit_file`, `get_info`). Enable them only on machines you trust.
 
 To use this feature, start the server with `--tools all`. You can also enable only specific tools by passing a comma-separated list: `--tools name1,name2,...`. Run `--help` for the full list of available tool names.
 
