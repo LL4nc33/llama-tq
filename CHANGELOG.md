@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-13
+
+- **llama-tq runs on a DGX Spark.** Built from source for `121a-real` (GB10, arm64, CUDA 13.0), every TurboQuant,
+  matrix and flash-attention case of `test-backend-ops` passes, also the flash-attention backward, and LoRA training
+  reaches 100 % on the appointment task ([benchmarks](docs/benchmarks/README.md#dgx-spark)).
+- **The benchmark script reads more machines correctly.** `bench-report.sh` names every core type of an ARM CPU with
+  the right core count, shows memory shared with the CPU instead of `[N/A]` and marks a build without git info.
+- **The web UI has its own page** ([web-ui.md](docs/web-ui.md)): start, chat, agent mode with the working folder and
+  tool permissions, access from other machines and defaults.
+- **The docs show five recorded terminal runs**: the release archive with a TurboQuant cache, the benchmark script,
+  the KV cache types at 32k, LoRA training and 512k context on one RTX 2060.
+
 ## 2026-12-12
 
 - **Vulkan with `-sm tensor`: prompt processing 2.4 times as fast** on two GPUs with a mixture of experts model (Qwen4-35B-A3B,

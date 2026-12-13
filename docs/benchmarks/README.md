@@ -97,6 +97,27 @@ matched the two RTX 2060 within its error ([turboquant.md](../turboquant.md#accu
 
 Reproduce: [scripts/eval](../../scripts/eval/README.md#release-check-on-newer-gpus).
 
+### DGX Spark
+
+A rented DGX Spark (GB10, arm64 CPU with 10 Cortex-X925 and 10 Cortex-A725 cores, CUDA 13.0), built from source for
+`121a-real` on 2026-12-13. `test-backend-ops` against the CPU passed every case of `FLASH_ATTN_EXT` (6138), `SET_ROWS`
+(177), `GET_ROWS` (103), `CPY` (157), `MUL_MAT` (1338), `MUL_MAT_ID` (731) and the flash-attention backward (22233).
+The LoRA run of the appointment task (Qwen3.5-0.8B Q8_0, two epochs, 125 s) reaches 100 % exact match. The output of
+`scripts/bench-report.sh`, in t/s:
+
+| Backend | Model | Test | KV cache (K/V) | t/s |
+|---|---|---|---|---:|
+| CUDA | Qwen3.5-0.8B Q8_0 | pp512 | f16/f16 | 15388 |
+| CUDA | Qwen3.5-0.8B Q8_0 | tg128 | f16/f16 | 223.2 |
+| CUDA | Qwen3-4B Q4_K_M | pp512 | f16/f16 | 5058 |
+| CUDA | Qwen3-4B Q4_K_M | tg128 | f16/f16 | 75.8 |
+| CUDA | Qwen3-4B Q4_K_M | tg64 @ d4096 | f16/f16 | 63.4 |
+| CUDA | Qwen3-4B Q4_K_M | tg64 @ d4096 | `ktq4_1`/`vtq4_1` | 66.1 |
+| CPU | Qwen3.5-0.8B Q8_0 | pp512 | f16/f16 | 473.6 |
+| CPU | Qwen3.5-0.8B Q8_0 | tg128 | f16/f16 | 72.8 |
+| CPU | Qwen3-4B Q4_K_M | pp512 | f16/f16 | 91.2 |
+| CPU | Qwen3-4B Q4_K_M | tg128 | f16/f16 | 27.6 |
+
 ## Trellis and codebook types, two GPUs
 
 Since 2026-10-16 the short names `ktq2`-`ktq4` and `vtq2`-`vtq4` select the trellis types (`ktq*_3s`, `vtq*_2s`); the

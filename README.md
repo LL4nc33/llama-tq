@@ -86,7 +86,7 @@ cloud GPUs (2026-11-01, upstream b11866). More models and GPUs: [benchmarks](doc
 |---|---|
 | CUDA | main backend, tuned on Turing (RTX 20) |
 | Vulkan | TurboQuant types and tensor split, tested on NVIDIA |
-| CPU | TurboQuant types and training, tested on x86-64 |
+| CPU | TurboQuant types and training, tested on x86-64; inference also on arm64 |
 | Metal | upstream code, untested |
 
 Every item with its test, or the reason it is still open: [status](docs/status.md).

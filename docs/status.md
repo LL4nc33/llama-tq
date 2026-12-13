@@ -3,21 +3,21 @@
 Where each backend stands for inference and for training, as a checklist. Every item is either done, with the test or
 measurement that shows it, or open, with the reason. The percentage is the share of done items, so it changes only
 when an item changes; it does not weigh the items against each other. Items that need hardware this project does not
-have (AMD and Intel GPUs, ARM CPUs) count as open.
+have (AMD and Intel GPUs) count as open.
 
-State of 2026-12-12.
+State of 2026-12-13.
 
 ## Summary
 
 | | Done | Share |
 |---|---|---|
-| [CUDA inference](#cuda-inference) | 10 of 10 | 100 % |
+| [CUDA inference](#cuda-inference) | 11 of 11 | 100 % |
 | [CUDA training](#cuda-training) | 12 of 13 | 92 % |
-| [CPU inference](#cpu-inference) | 4 of 6 | 67 % |
+| [CPU inference](#cpu-inference) | 5 of 6 | 83 % |
 | [CPU training](#cpu-training) | 5 of 5 | 100 % |
 | [Vulkan inference](#vulkan-inference) | 6 of 10 | 60 % |
 | [Vulkan training](#vulkan-training) | 9 of 10 | 90 % |
-| **Total** | **46 of 54** | **85 %** |
+| **Total** | **48 of 55** | **87 %** |
 
 ## CUDA inference
 
@@ -28,6 +28,9 @@ State of 2026-12-12.
 - [x] The TurboQuant KV cache types are measured for accuracy (KL divergence against an f32 reference) on several
   models ([turboquant.md](turboquant.md)).
 - [x] Two GPUs without P2P: `-sm layer` and `-sm tensor` ([tensor-split.md](tensor-split.md)).
+- [x] DGX Spark (GB10, arm64, CUDA 13.0, built for `121a-real`): the TurboQuant, matrix and flash-attention cases of
+  `test-backend-ops` pass and LoRA training reaches 100 % on the appointment task
+  ([benchmarks](benchmarks/README.md#dgx-spark)).
 - [x] MTP speculative decoding for Qwen3.5/3.6/3.8 and Gemma 4 ([speculative.md](speculative.md)).
 - [x] Tested in real use: Qwen4-35B-A3B on two RTX 2060 with a coding agent and an app benchmark
   ([models.md](models.md#tested-in-use-on-two-rtx-2060-2026-12-09)).
@@ -88,7 +91,9 @@ that are not in the training data, partly asked in phrasings never trained ([fin
   weights on the GPU and the cache on the CPU (`-nkvo`, 3 threads) `ktq3`/`vtq3` decode at 60.3 t/s against 34.6
   before and 72.7 with `q8_0`.
   Prefill with a TurboQuant cache has no tiled CPU kernel; no NEON code for ARM.
-- [ ] Only x86-64 is tested; ARM is not.
+- [x] ARM: on a DGX Spark (Cortex-X925 and Cortex-A725, 2026-12-13) the CPU backend is the reference that
+  `test-backend-ops` compares CUDA with, every TurboQuant flash-attention, `SET_ROWS` and `GET_ROWS` case passes
+  ([benchmarks](benchmarks/README.md#dgx-spark)). The release archives for arm64 are not tested on ARM hardware yet.
 
 ## CPU training
 
