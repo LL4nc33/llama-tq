@@ -73,7 +73,10 @@ export default defineConfig(({ command, mode }) => {
 
 	return {
 		build: {
-			assetsInlineLimit: 32000,
+			// small assets go into the bundle, fonts never: a font inlined into the CSS would block the first paint
+			// with its base64 bytes, and its unicode-range subsets would all load at once
+			assetsInlineLimit: (file: string, content: Buffer) =>
+				!file.endsWith('.woff2') && content.length < 32000,
 			chunkSizeWarningLimit: 3072,
 			minify: true
 		},

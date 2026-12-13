@@ -365,7 +365,7 @@
 		<span
 			class={[
 				'absolute right-2.5 bottom-2.5 h-2.5 w-2/5 rounded-full',
-				isDark ? 'bg-[#2b3a22]' : 'bg-[#dde6d3]'
+				isDark ? 'bg-[#292e1f]' : 'bg-[#dde6d3]'
 			]}
 		></span>
 	{/if}
