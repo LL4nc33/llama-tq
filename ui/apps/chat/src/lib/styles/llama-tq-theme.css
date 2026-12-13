@@ -185,7 +185,7 @@ a[href]:active {
 /* the page is a material, not a flat tone: a faint grain, and a glow of the accent rising from the bottom edge */
 body {
 	background-image:
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .025 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
 		radial-gradient(
 			64% 30% at 50% 106%,
 			color-mix(in oklch, var(--action-primary) 10%, transparent),
@@ -250,4 +250,34 @@ body {
 	.chat-message-user > .info {
 		display: none;
 	}
+}
+
+/* the chat form floats as one island over the page: a soft, wide shadow, and the accent at its edge while typing */
+.chat-form-surface {
+	--glass-shadow: 0 12px 32px -10px rgb(0 0 0 / 0.16), 0 2px 6px -2px rgb(0 0 0 / 0.06);
+	--glass-edge-focus: color-mix(in oklch, var(--action-primary) 55%, transparent);
+	transition-property:
+		min-height, padding, border-radius, border-color, background-color, box-shadow;
+}
+.dark .chat-form-surface {
+	--glass-shadow: 0 14px 36px -10px rgb(0 0 0 / 0.5), 0 2px 6px -2px rgb(0 0 0 / 0.3);
+}
+.chat-form-surface:focus-within {
+	--glass-shadow:
+		0 0 0 4px color-mix(in oklch, var(--action-primary) 12%, transparent),
+		0 12px 32px -10px rgb(0 0 0 / 0.16);
+}
+
+/* sidebar section titles read as small, quiet captions over their rows, as in a grouped list */
+@media (min-width: 768px) {
+	.lt-section-heading {
+		font-size: var(--text-caption);
+		font-weight: 500;
+		color: var(--fg-muted);
+	}
+}
+
+/* the conversation that is open stands out by weight as well as by its fill */
+[data-conversation-row].selected-row-surface {
+	font-weight: 600;
 }

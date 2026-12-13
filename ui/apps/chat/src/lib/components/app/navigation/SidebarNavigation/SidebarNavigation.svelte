@@ -668,7 +668,10 @@
 								? PanelLeftClose
 								: PanelLeftOpen
 							: BrandLogo}
-						iconSize="size-4.5 md:size-4"
+						iconSize={isLogoToggle && logoHovered
+							? 'size-4.5 md:size-4'
+							: // the pixel face at two screen pixels per pixel, so its edges stay sharp
+								'size-6'}
 						onclick={!uiStore.isSidebarExpanded || isLogoToggle ? toggleExpandedMode : undefined}
 						size="lg"
 						tooltip={!uiStore.isSidebarExpanded
