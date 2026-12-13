@@ -525,3 +525,6 @@ llama-tq (one answer each).
 KV cache accuracy per type and model: [turboquant.md#accuracy](../turboquant.md#accuracy). Fine-tuning results and the
 comparison with PyTorch QLoRA: [finetune.md#results](../finetune.md#results). Command and result per model:
 [models.md](../models.md).
+
+Earlier logs, each dated: [history](history/) (2026-04 to 2026-08). The long-context harness (RULER, LongBench):
+[bench/harness](../../bench/harness/README.md).

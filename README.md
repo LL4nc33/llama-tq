@@ -50,10 +50,13 @@ A checklist per backend, with the test behind every item: [status.md](docs/statu
 
 ## Quick start
 
-- **Download** a Linux build (CPU, Vulkan, CUDA per GPU generation) from the
-  [releases page](https://github.com/LL4nc33/llama-tq/releases), or **Docker** (CPU): `ghcr.io/ll4nc33/llama-tq:server`
-- **Build** with CUDA: `cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 && cmake --build build -j`
-  (75 Turing, 86 Ampere, 89 Ada, 120 Blackwell; [build guide](docs/build.md)); with Vulkan: `cmake -B build -DGGML_VULKAN=ON`
+- **Download** a Linux build (CPU, Vulkan, CUDA per GPU generation, e.g. `sm75` for an RTX 20) from the
+  [releases page](https://github.com/LL4nc33/llama-tq/releases) ([what each archive needs](docs/build.md#release-archives)),
+  or **Docker** (CPU): `ghcr.io/ll4nc33/llama-tq:server`
+- **Build** with CUDA: `cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75 && cmake --build build -j`
+  with your GPU's value (75 Turing, 86 Ampere, 89 Ada, 120 Blackwell; [build guide](docs/build.md)); with Vulkan:
+  `cmake -B build -DGGML_VULKAN=ON`. The programs are in `build/bin/`.
+- **Models:** any GGUF file; the models tested here, with their sources, are in [models](docs/models.md).
 
 Accurate 8-bit KV cache:
 
@@ -74,6 +77,9 @@ LoRA directly on the quantized GGUF:
 llama-finetune -m model.gguf -f train.jsonl -o task.gguf -ngl 99 -c 512 \
   --lora-train-target '^blk\.[0-9]+\.attn_(q|k|v|output)\.weight$' --lora-train-rank 16
 ```
+
+`train.jsonl` holds one example per line ([format](docs/finetune.md)); the adapter is written as `task.lora.gguf` and
+loaded with `llama-server -m model.gguf --lora task.lora.gguf`.
 
 ## Supported GPUs
 
@@ -124,8 +130,10 @@ It downloads two small models (3.3 GB) once and takes a few minutes; the report 
 
 - [Models and setups](docs/models.md), [benchmarks](docs/benchmarks/README.md), [changelog](CHANGELOG.md),
   [roadmap](ROADMAP.md), [Claude Code against llama-tq](docs/claude-code.md), [Vulkan](docs/vulkan.md),
-  [KTQ codebooks](docs/calibrating-ktq.md)
+  [KTQ codebooks](docs/calibrating-ktq.md), [Docker](docs/docker.md), [LoRA training options](examples/training/README.md),
+  [bare-metal setup](docs/deploy/bare-metal-setup.md) (Ubuntu with an NVIDIA GPU from a fresh install),
+  [archive](docs/history/README.md) (earlier design notes and logs)
 - Upstream: [server](tools/server/README.md), [cli](tools/cli/README.md), [multimodal](docs/multimodal.md),
-  [function calling](docs/function-calling.md), [Docker](docs/docker.md)
+  [function calling](docs/function-calling.md)
 
 MIT license, inherited from llama.cpp.

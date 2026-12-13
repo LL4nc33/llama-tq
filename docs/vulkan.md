@@ -7,10 +7,11 @@ of the models this fork adds (Qwen4).
 
 - **Standard quants** (Q4_K_M, IQ-types, F16, etc.): supported through the
   upstream shaders (the fork measured the models in the table below).
-- **TurboQuant KV cache**: the codebook types (`ktq1_1`..`ktq4_1`, `vtq1_1`..`vtq4_1`) and the trellis types
-  (`vtq2`, `vtq3`, `vtq4`, `ktq2`, `ktq3`, `ktq4` and the `vtq*_2`/`vtq*_3` forms) run on Vulkan: the cache is quantized on the GPU
-  and flash attention reads it directly. The trellis encoder needs 64-bit floats in shaders (`shaderFloat64`, which
-  NVIDIA and AMD desktop drivers have). Accuracy matches CUDA on the same model and cache type.
+- **TurboQuant KV cache**: the codebook types (`ktq1_1`..`ktq4_1`, `vtq1_1`..`vtq4_1`) and the trellis types of the
+  CLI (`vtq2`, `vtq3`, `vtq4`, `ktq2`, `ktq3`, `ktq4`, i.e. `vtq*_2s` / `ktq*_3s`) run on Vulkan: the cache is quantized
+  on the GPU and flash attention reads it directly. The trellis encoder needs 64-bit floats in shaders
+  (`shaderFloat64`, which NVIDIA and AMD desktop drivers have). The older trellis forms `vtq*_2`, `vtq*_3` and
+  `vtq3_v8` have flash-attention kernels but no Vulkan encoder, so their cache is quantized on the CPU. Accuracy matches CUDA on the same model and cache type.
 - **Qwen4 (sparse attention, hyper-connections)**: the indexer, the top-k mask and the hyper-connection ops have
   Vulkan shaders. The folded gate activations of the gated delta net stay CUDA/CPU only; on Vulkan the model uses the
   plain delta net op.

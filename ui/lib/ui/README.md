@@ -86,9 +86,8 @@ shows in the app at once and the app keeps no copy of a component or a token. Fo
 
 ## Releases
 
-The package is published from here by
-[`ui-lib-publish.yml`](../../../.github/workflows/ui-lib-publish.yml), which runs when a commit reaches `master` with
-`ui/lib/ui` in it. The version in `package.json` is the release: land a bump together with the change that should ship
+Upstream llama.cpp publishes the package with its `ui-lib-publish.yml` (not in llama-tq, which publishes no npm
+packages), when a commit reaches `master` with `ui/lib/ui` in it. The version in `package.json` is the release: land a bump together with the change that should ship
 and the workflow type-checks, builds, lints and publishes that version to npm, with a provenance attestation. A library
 change that carries no bump publishes nothing and leaves a warning on the run.
 

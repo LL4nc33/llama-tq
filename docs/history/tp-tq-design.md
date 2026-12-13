@@ -1,5 +1,7 @@
 # Tensor Parallelism + TurboQuant KV-Cache (TP+TQ)
 
+> Archived design notes. The current tensor split is described in [tensor-split.md](../tensor-split.md).
+
 > Tensor Parallelism combined with quantized KV-cache on consumer GPUs.
 
 ## Current status: tensor split without P2P

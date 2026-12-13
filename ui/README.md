@@ -15,7 +15,7 @@ ui/
 ```
 
 - [`lib/ui`](lib/ui/README.md) draws the parts and handles interaction, with no business logic. It is built with
-  `@sveltejs/package` and published to npm as `@ggml-org/llama-ui`. Apps in this repo skip the package: they compile
+  `@sveltejs/package` and published to npm as `@ggml-org/llama-ui` by upstream llama.cpp (llama-tq publishes no npm packages). Apps in this repo skip the package: they compile
   its sources as part of their own build, so they hold no copy of a component, a token or a font.
 - [`lib/voice`](lib/voice/README.md) records the microphone and turns speech into text through llama-server, with no
   UI: Llama UI draws the voice parts. It is plain TypeScript built with `tsc`, plus a Svelte entry
@@ -29,28 +29,19 @@ ui/
   and sharing a conversation to a dataset as an agent trace, with the components for both. It knows no app; apps in
   this repo compile its sources too. It is not published yet.
 - [`apps/chat`](apps/chat/README.md) talks to llama-server, stores conversations and runs the agentic loop through the
-  harness. CMake builds it into llama-server (see `scripts/ui-assets.cmake`), and it is published to npm as
-  `@ggml-org/llama-chat` (with `llama-chat` as its short name), so `npx llama-chat` runs it against any llama-server.
+  harness. CMake builds it into llama-server (see `scripts/ui-assets.cmake`); upstream llama.cpp publishes it to npm as
+  `@ggml-org/llama-chat` (with `llama-chat` as its short name), so `npx llama-chat` runs upstream's build against any
+  llama-server.
 
 Each folder is its own npm package with its own `package-lock.json`: run `npm ci` in the one you work on. Building,
 checking and testing `apps/chat` needs no install in `lib/ui`, `lib/voice`, `lib/harness` or `lib/demo`.
 
 The split between library and app is not finished. Llama Chat takes its tokens, fonts, surfaces and base components
 from `lib/ui`, but still has its own versions of what the library holds above those (ActionIcon, SearchInput, Logo,
-SyntaxHighlightedCode and the Model UI), and `DESIGN.md`, `BRAND.md` and the full Storybook still sit beside the app.
+SyntaxHighlightedCode and the Model UI), and `DESIGN.md` and the full Storybook still sit beside the app.
 
 ## Releases
 
-The npm packages are versioned by hand, with semver, and published by CI:
-
-| Package | Version in | Published by |
-| --- | --- | --- |
-| `@ggml-org/llama-ui` | `lib/ui/package.json` | [`ui-lib-publish.yml`](../.github/workflows/ui-lib-publish.yml) |
-| `@ggml-org/llama-chat` and `llama-chat` | `apps/chat/package.json` and `apps/chat/alias/package.json`, always the same | [`ui-chat-publish.yml`](../.github/workflows/ui-chat-publish.yml) |
-
-To release, bump the version in the PR that should ship the change: a patch for fixes, a minor for new or changed
-features or API while the version is 0.x. When that PR reaches `master` with a version npm does not have yet, the
-workflow builds the package and publishes it; any other commit publishes nothing. A version lower than the one on npm
-fails the run.
-
-Llama Chat as bundled in llama-server is not versioned this way: it ships in every llama.cpp release, as `b<build>`.
+Upstream llama.cpp versions the npm packages `@ggml-org/llama-ui` and `@ggml-org/llama-chat` by hand and publishes them
+from its own workflows; llama-tq has no npm publish workflow (`.github/workflows` holds `ui.yml` and `ui-build.yml`).
+In llama-tq, Llama Chat is built by `ui-build.yml` and embedded into the llama-server of every release archive.

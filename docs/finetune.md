@@ -137,7 +137,7 @@ comparable. Data generator, prompts, conventions,
 the exact training input, evaluation script and the PyTorch reference are in
 [examples/training/termine](../examples/training/termine/README.md).
 
-All 13 evaluated models reach 100 % exact match on the held-out examples, some only after tuning the learning rate or the
+All 14 evaluated models (13 architectures; Qwen4-35B-A3B below) reach 100 % exact match on the held-out examples, some only after tuning the learning rate or the
 number of epochs (the table lists every run, including the ones that stopped below 100 %): Qwen3-4B, Qwen3.5-0.8B, Qwen3.8-27B, Qwen3.8-Flash-Next, Qwen3.6-35B-A3B,
 Ternary-Bonsai-2-27B, K2-Horizon-MoVA-36B-A4B, Kolibri-1, Gemma-4-12B, Gemma-4-26B-A4B, gpt-oss-20b, Ministral-3-3B,
 Granite-4.0-H-350M (Mamba-2 hybrid, also with Vulkan).
@@ -251,8 +251,8 @@ that an automatic placement made without the adapter does not reserve.
 
 The appointment task above shows that training works on many architectures, but it is a single kind of task. Five more
 tasks check other skills, each with a fixed metric and nothing a base model can know already (invented facts, own labels
-and formats); generator, evaluation and a script that trains and scores one task are in
-[examples/training/tasks](../examples/training/tasks/gen_tasks.py):
+and formats); the generator (`gen_tasks.py`), the evaluation (`eval_tasks.py`) and `run_task.sh BIN_DIR MODEL TASK
+OUT_DIR`, which trains and scores one task, are in [examples/training/tasks](../examples/training/tasks/run_task.sh):
 
 | Task | Skill | Test |
 |---|---|---|
@@ -374,7 +374,7 @@ for the same layout), so the entries are the steadier measure.
   of f32 tensors (LoRA matrices, gradients) used half-precision activations; on a MoE model this tipped close expert
   choices of the router. Granite-3.1-1B-A400M (MoE) trains to the end with Vulkan since then, with the results of
   CUDA ([more tasks](#more-tasks)); the Gated DeltaNet
-  backward of heads smaller than the GPU's subgroup (below 32 on NVIDIA) runs on the CPU as well. Before 2026-12-09
+  backward runs on the GPU for every head size of 16 to 128 since 2026-12-11. Before 2026-12-09
   Vulkan training also gave the positions without a label (the prompt) a gradient, which made its updates many times
   too large ([changelog](../CHANGELOG.md)).
 

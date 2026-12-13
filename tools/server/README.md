@@ -334,9 +334,21 @@ For more details, please refer to [multimodal documentation](../../docs/multimod
 
 ### Built-in tools support
 
-The server includes a set of built-in tools that enable the LLM to access the local file system directly from the Web UI.
+The server includes built-in tools that let the model read and search files, run shell commands, and write or edit files on the host (`read_file`, `file_glob_search`, `grep_search`, `exec_shell_command`, `write_file`, `edit_file`, `get_info`). Enable them only on machines you trust.
 
 To use this feature, start the server with `--tools all`. You can also enable only specific tools by passing a comma-separated list: `--tools name1,name2,...`. Run `--help` for the full list of available tool names.
+
+On an address other than the loopback interface, the server refuses to start with tools, MCP servers or the MCP proxy unless an API key is set (`--api-key`) or `--allow-unauthenticated-tools` is given. Enabling them limits `--cors-origins` to localhost by default.
+
+### Agent mode, tool runtimes and MCP servers
+
+- `--agent` turns on all built-in tools and the MCP proxy of the web UI together. `--ui-agent` turns on the agent mode of the web UI without either: the model then gets only the tools that run in the browser and MCP servers the browser reaches itself.
+- `--tools-runtime` runs the tools somewhere else than the server's own environment: `docker:<image>` or `podman:<image>` start a container that is reused for all calls and removed when the server exits, `docker-container:<id>` or `podman-container:<id>` use an existing container, and `ssh:<target>` runs them on a remote POSIX host over SSH (key-based login and a trusted host key are required).
+- `--mcp-servers-config FILE` or `--mcp-servers-json JSON` start MCP servers whose tools join the built-in ones. The JSON uses the `mcpServers` object of the Cursor format, one entry per server with `command`, `args` and `env`:
+
+```json
+{ "mcpServers": { "files": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/srv/data"] } } }
+```
 
 ## Build
 
@@ -1446,7 +1458,7 @@ Given a list of `messages`, returns the assistant's response. Streaming is suppo
 
 See [Anthropic Messages API documentation](https://docs.anthropic.com/en/api/messages). Tool use requires `--jinja` flag.
 
-`model`: Model identifier (required)
+`model`: Model identifier, accepted for compatibility; the loaded model answers
 
 `messages`: Array of message objects with `role` and `content` (required)
 
@@ -1454,9 +1466,9 @@ See [Anthropic Messages API documentation](https://docs.anthropic.com/en/api/mes
 
 `system`: System prompt as string or array of content blocks
 
-`temperature`: Sampling temperature 0-1 (default: 1.0)
+`temperature`: Sampling temperature (default: the server's, `--temp`)
 
-`top_p`: Nucleus sampling (default: 1.0)
+`top_p`: Nucleus sampling (default: the server's, `--top-p`)
 
 `top_k`: Top-k sampling
 
@@ -1466,7 +1478,7 @@ See [Anthropic Messages API documentation](https://docs.anthropic.com/en/api/mes
 
 `tools`: Array of tool definitions (requires `--jinja`)
 
-`tool_choice`: Tool selection mode (`{"type": "auto"}`, `{"type": "any"}`, or `{"type": "tool", "name": "..."}`)
+`tool_choice`: Tool selection mode: `{"type": "auto"}` lets the model decide; `{"type": "any"}` and `{"type": "tool", "name": "..."}` both require a tool call (the name is not enforced)
 
 *Examples:*
 

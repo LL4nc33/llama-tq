@@ -6,4 +6,4 @@ The short name for [`@ggml-org/llama-chat`](https://www.npmjs.com/package/@ggml-
 npx llama-chat
 ```
 
-This package only forwards to `@ggml-org/llama-chat`, at the same version. See its [README](https://github.com/ggml-org/llama.cpp/tree/master/ui/apps/chat#readme) for the options.
+This package only forwards to `@ggml-org/llama-chat`, at the same version. See its [README](../README.md) for the options.

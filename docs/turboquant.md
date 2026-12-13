@@ -52,8 +52,8 @@ away from an f16 cache; 0 is identical ([Accuracy](#accuracy)).
 - Use `f16` when the context fits, otherwise `-ctk q8_0 -ctv q8_0`: at the numerical noise floor of the model, full speed.
 - `-ctk q8_0 -ctv vtq4_1` (6.5 bpw) stays close to that at full speed; it is the choice for models that need 8-bit K
   such as gpt-oss.
-- For more context: `-ctk ktq4 -ctv vtq4` (4.6 bpw, Qwen3-4B KLD 0.0066) is clearly more accurate than `q4_0` / `q4_0`
-  (4.5 bpw, 0.030). `-ctk ktq3 -ctv vtq3` (3.6 bpw, 0.020) is as accurate as the codebook pair `ktq4_1` / `vtq4_1`
+- For more context: `-ctk ktq4 -ctv vtq4` (4.6 bpw, Qwen3-4B KLD 0.0066) is more accurate than `q4_0` / `q4_0`
+  (4.5 bpw, 0.030) on Qwen3-4B, the model measured for this pair. `-ctk ktq3 -ctv vtq3` (3.6 bpw, 0.020) is as accurate as the codebook pair `ktq4_1` / `vtq4_1`
   (5.0 bpw): take the codebook pair when the memory is there, it decodes 14-52 % faster.
 - `-ctk ktq2 -ctv vtq2` (2.6 bpw, 0.086) is the smallest cache that still retrieves exact text from a long context on
   Qwen3-4B (26-29/36 copies, f16 32/36); with `q8_0` V 29-30/36. The 2-bit codebook K (`ktq2_1`) fails there completely.
@@ -83,7 +83,7 @@ The suffix tells the method:
 |---|---|---|---|
 | `_1` | Hadamard rotation + codebook | `ktq{1,2,3,4}_1`, `vtq{1,2,3,4}_1` (short names `ktq1`, `vtq1`) | full speed |
 | `_3s` | K: 4 fp16 outliers + Hadamard rotation + trellis with 12 state bits | `ktq{2,3,4}_3s` (short names `ktq2`-`ktq4`) | 12-34 % slower than `_1` with `vtq*_2s` V |
-| `_2` | trellis | `vtq{2,3,4}_2` | ~3× slower than `_1` (Qwen3-4B, RTX 2060: 20-27 t/s; 1-3 t/s until 2026-10-14) |
+| `_2` | trellis | `vtq{2,3,4}_2` | 3-4.5× slower than `_1` (Qwen3-4B, RTX 2060: 20-27 t/s; 1-3 t/s until 2026-10-14) |
 | `_2s` | trellis with 12 state bits ("s" = fast) | `vtq{2,3,4}_2s` (short names `vtq2`-`vtq4`) | 10-15 % slower than `_1` |
 | `_3` | trellis + 4 fp16 outliers per block | `vtq{2,3,4}_3` | same encoder as `_2`, not measured separately |
 | `_v8` | trellis 3-bit + 2 fp16 outliers (added in TurboQuant v8) | `vtq3_v8` | same encoder as `_2`, not measured separately |
@@ -100,7 +100,7 @@ cmake --build build -j$(nproc) --target llama-server
 Pick a tier by passing two cache-type flags. `-fa on` is required.
 
 ```bash
-# Accurate: at the noise floor of the model (see Accuracy), same decode speed as f16 at long context
+# Accurate: at the noise floor of the model (see Accuracy), faster than f16 from 16k context on (Qwen3-4B: +18 % at 32k)
 ./build/bin/llama-server -m model.gguf -fa on -ngl 99 -ctk q8_0 -ctv q8_0
 
 # Accurate and compact: 8-bit K, 4-bit codebook V (6.5 bpw), as fast as q8_0
@@ -119,7 +119,7 @@ Pick a tier by passing two cache-type flags. `-fa on` is required.
 ./build/bin/llama-server -m model.gguf -fa on -ngl 99 -ctk ktq4 -ctv vtq4 --tq-protect-layers 4
 ```
 
-`--cache-type-k` accepts the stock quants (`f16`, `q8_0`, `q5_0`, `q4_0`, …) plus `ktq{1,2,3,4}_1` and the trellis types `ktq{2,3,4}_3s`. `--cache-type-v` accepts the stock quants plus `vtq{1,2,3,4}_1` (v1), `vtq{2,3,4}_2` and `vtq{2,3,4}_2s` (v2 Trellis), `vtq{2,3,4}_3` (v3 Trellis + outlier-split) and `vtq3_v8`; both flags parse the same list, VTQ types are V-only, and only a `ktq*_1` type given as V is stored as f16 (with a
+`--cache-type-k` accepts the stock quants (`f16`, `q8_0`, `q5_0`, `q4_0`, …) plus `ktq{1,2,3,4}_1` and the trellis types `ktq{2,3,4}_3s`. `--cache-type-v` accepts the stock quants plus `vtq{1,2,3,4}_1` (v1), `vtq{2,3,4}_2` and `vtq{2,3,4}_2s` (v2 Trellis), `vtq{2,3,4}_3` (v3 Trellis + outlier-split) and `vtq3_v8`; both flags parse the same list, VTQ types are meant for V (the parser also accepts them for K), and only a `ktq*_1` type given as V is stored as f16 (with a
 warning). The short names pick the most accurate type of each bit width: `ktq2`, `ktq3`, `ktq4` are `ktq{2,3,4}_3s` and `vtq2`, `vtq3`, `vtq4` are `vtq{2,3,4}_2s` (trellis); `ktq1` and `vtq1` are `ktq1_1` / `vtq1_1`, as there is no 1-bit trellis. The codebook types `*_1` decode faster and finish the first prompt sooner; pick them by their full name. Until 2026-10-16 the short names meant the `*_1` types (and `vtq2` / `vtq3` the trellis types `vtq2_2` / `vtq3_v8` until 2026-10-12).
 
 Related options:

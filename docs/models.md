@@ -57,6 +57,8 @@ the default split.
 
 ## Qwen3.8-Flash-Next (`qwen4exp`)
 
+Port notes (architecture, status, known gaps): [qwen4exp.md](qwen4exp.md).
+
 Hybrid MoE with a compressed-attention indexer that selects which cached tokens each query
 reads. The fork runs this as sparse flash attention: the GQA decode kernel takes the index
 lists directly. At IQ1_S the model is larger than 24 GB, so the down-projection experts stay
