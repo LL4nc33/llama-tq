@@ -58,8 +58,6 @@
 }
 
 :root {
-	/* the page's grain: fractal noise, black at 2.5 % */
-	--lt-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .025 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 	--font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 
 	/* the brand's grey steps, warm: what a component takes straight from the scale follows the tone */
@@ -164,7 +162,9 @@ pre {
 	}
 
 	/* keys only: rows, switches and anything dragged keep their own press feedback */
-	[data-slot='button']:not(:disabled):not([data-disabled]):active {
+	[data-slot='button']:not(:disabled):not([data-disabled]):not(
+			[data-slot='button-group'] > *
+		):active {
 		scale: 0.97;
 	}
 }
@@ -174,21 +174,15 @@ pre {
 	--fill-info: var(--action-primary);
 }
 
-/* the page is a material, not a flat tone: a faint grain; on the empty start page a glow of the accent rises from
-   the bottom edge as well (in a chat the fade behind the chat form is the page's flat tone, and a glow would show
-   its edge) */
-body {
-	background-image: var(--lt-grain);
+/* on the empty start page (the chat form lifted to the middle) a glow of the accent rises from the bottom edge; in a
+   chat the fade behind the chat form is the page's flat tone, and a glow would show its edge */
+body:has([data-chat-form-lifted]) {
+	background-image: radial-gradient(
+		64% 30% at 50% 106%,
+		color-mix(in oklch, var(--action-primary) 10%, transparent),
+		transparent 72%
+	);
 	background-attachment: fixed;
-}
-body:has(.lt-greeting-logo) {
-	background-image:
-		var(--lt-grain),
-		radial-gradient(
-			64% 30% at 50% 106%,
-			color-mix(in oklch, var(--action-primary) 10%, transparent),
-			transparent 72%
-		);
 }
 
 /* the pixel face over the greeting sits on a soft tile, like an app icon */
@@ -242,6 +236,12 @@ body:has(.lt-greeting-logo) {
 	.chat-message-user > .info {
 		display: none;
 	}
+
+	/* and the model, numbers and actions under a reply sit close together */
+	.chat-message-assistant .info {
+		margin-block: 0.75rem 0.25rem;
+		row-gap: 0.5rem;
+	}
 }
 
 /* the chat form floats as one island over the page: a soft, wide shadow everywhere; on a wider screen the accent
@@ -278,7 +278,7 @@ body:has(.lt-greeting-logo) {
 :root:not(.dark) {
 	--inset-group-background: oklch(0.989 0.0057 84.6);
 }
-:root:not(.dark) [data-slot='dialog-content']:has(.inset-list) {
+:root:not(.dark) .lt-settings-dialog {
 	--float-panel-background-modal: oklch(0.94 0.0165 79.4);
 }
 
@@ -287,8 +287,9 @@ body:has(.lt-greeting-logo) {
 	--surface-muted: oklch(0.85 0.0307 78.8);
 }
 
-/* group titles over grouped rows: small capitals, as in a phone's settings */
-.inset-list-title {
+/* group titles over grouped rows: small capitals, as in a phone's settings (a list of model families keeps the case
+   of their names) */
+:not([data-keep-case]) > .inset-list-title {
 	font-size: var(--text-caption);
 	font-weight: 500;
 	letter-spacing: 0.04em;
@@ -304,35 +305,55 @@ body:has(.lt-greeting-logo) {
 /* a table header is a quiet caption row over the values */
 .markdown-content table th {
 	font-size: var(--text-caption);
-	font-weight: 500;
 	letter-spacing: 0.02em;
 	color: var(--fg-muted);
 }
 
 /* dark: the settings dialog is lifted off the page, and an off switch keeps a visible track */
-.dark [data-slot='dialog-content']:has(.inset-list) {
+.dark .lt-settings-dialog {
 	--float-panel-background-modal: color-mix(in oklch, var(--surface-raised) 94%, transparent);
 }
 .dark [data-slot='switch'] {
 	--surface-muted: color-mix(in oklch, var(--fg-default) 18%, transparent);
 }
 
-/* desktop settings groups: rows divided by hairlines as in a grouped list (a block of essential fields brings its
-   rows in one wrapper), fields filled rather than outlined */
+/* desktop settings groups: rows of fields divided by hairlines as in a grouped list, fields filled rather than
+   outlined. A card of rows has no padding of its own; any other content (import, export, voice) keeps the card's */
+.lt-settings-card:has(> .lt-settings-row, > .lt-settings-rows) {
+	padding: 0;
+}
+.lt-settings-card:has(> .lt-settings-row, > .lt-settings-rows) > * {
+	margin-block: 0;
+}
 .lt-settings-card > .lt-settings-rows {
 	gap: 0;
 }
-:is(.lt-settings-card, .lt-settings-card > .lt-settings-rows) > :not(.lt-settings-rows) {
+:is(.lt-settings-row, .lt-settings-card > .lt-settings-rows > *) {
 	padding: 0.875rem 1rem;
 }
-:is(.lt-settings-card, .lt-settings-card > .lt-settings-rows) > * + * {
+/* a field that belongs to the one above it keeps its indent */
+.lt-settings-row.pl-6 {
+	padding-left: 2.5rem;
+}
+:is(.lt-settings-row, .lt-settings-rows) + :is(.lt-settings-row, .lt-settings-rows),
+.lt-settings-card > .lt-settings-rows > * + * {
 	border-top: 1px solid color-mix(in oklab, var(--line-default) 60%, transparent);
 }
 .lt-settings-card :is([data-slot='input'], [data-slot='textarea']) {
 	border-color: transparent;
 	background-color: var(--surface-muted);
+}
+.lt-settings-card :is([data-slot='input'], [data-slot='textarea']):not(:focus-visible) {
 	box-shadow: none;
 }
 .lt-settings-card :is([data-slot='input'], [data-slot='textarea']):focus-visible {
 	border-color: var(--line-focus);
+}
+.lt-settings-card :is([data-slot='input'], [data-slot='textarea'])[aria-invalid='true'] {
+	border-color: var(--line-danger);
+}
+
+/* deny on a permission card: a lighter red in dark, so it reads on the card's glass key */
+.dark .lt-deny {
+	color: oklch(0.7 0.19 28);
 }

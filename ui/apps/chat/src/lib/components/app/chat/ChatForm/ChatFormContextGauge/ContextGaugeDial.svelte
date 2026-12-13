@@ -26,7 +26,7 @@
 </script>
 
 <svg
-	class={[dial.sizeClass, loading && 'animate-spin text-muted-foreground']}
+	class={['lt-context-gauge', dial.sizeClass, loading && 'animate-spin text-muted-foreground']}
 	fill="none"
 	viewBox="0 0 {dial.grid} {dial.grid}"
 >

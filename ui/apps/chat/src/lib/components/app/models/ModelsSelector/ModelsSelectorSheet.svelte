@@ -398,7 +398,7 @@
 					<p class="px-4 py-3 text-body-sm text-muted-foreground">{emptyMessage}</p>
 				{:else}
 					{#each fullGroups as group (group.key)}
-						<InsetList title={group.title}>
+						<InsetList data-keep-case title={group.title}>
 							{#each group.items as item (item.option.id)}
 								{@render modelRow(item)}
 							{/each}

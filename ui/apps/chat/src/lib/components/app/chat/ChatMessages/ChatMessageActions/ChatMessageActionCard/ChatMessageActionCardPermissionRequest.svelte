@@ -46,12 +46,14 @@
 
 				<ButtonGroup.Separator />
 
+				<!-- data-variant joins it to the filled key: the group hides the separator and draws its own seam -->
 				<DropdownMenu.Trigger
 					aria-label="More allow options"
 					class={cn(
 						buttonVariants({ size: 'sm' }),
 						'inline-flex cursor-pointer items-center !px-2'
 					)}
+					data-variant="default"
 				>
 					<ChevronDown class="size-icon-sm" />
 				</DropdownMenu.Trigger>
@@ -83,7 +85,7 @@
 		</DropdownMenu.Root>
 
 		<Button
-			class="text-destructive"
+			class="lt-deny text-destructive"
 			onclick={() => onDecision(ToolPermissionDecision.DENY)}
 			size="sm"
 			variant="secondary"

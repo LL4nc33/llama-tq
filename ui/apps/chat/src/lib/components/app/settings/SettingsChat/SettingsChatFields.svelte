@@ -37,7 +37,7 @@
 
 {#each fields as field (field.key)}
 	{#if !field.dependsOn || Boolean(localConfig[field.dependsOn])}
-		<div class={field.dependsOn ? 'space-y-2 pl-6' : 'space-y-2'}>
+		<div class={['lt-settings-row space-y-2', field.dependsOn && 'pl-6']}>
 			{#if field.type === SettingsFieldType.INPUT}
 				{@const currentValue = String(localConfig[field.key] ?? '')}
 				{@const isCustomRealTime = fieldDefaults.isCustom(field)}

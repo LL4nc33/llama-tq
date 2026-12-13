@@ -679,7 +679,7 @@
 							: isLogoToggle
 								? 'Close Sidebar'
 								: undefined}
-						tooltipSide={TooltipSide.RIGHT}
+						tooltipSide={uiStore.isSidebarExpanded ? TooltipSide.BOTTOM : TooltipSide.RIGHT}
 					/>
 				</div>
 

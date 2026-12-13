@@ -20,7 +20,7 @@
 			{title}
 		</h4>
 
-		<section class="lt-settings-card inset-list">
+		<section class="lt-settings-card inset-list space-y-6 p-4">
 			{@render children()}
 		</section>
 	{:else}

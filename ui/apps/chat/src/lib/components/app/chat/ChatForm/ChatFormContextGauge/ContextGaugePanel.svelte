@@ -106,7 +106,7 @@
 
 		<!-- the gauge's own meter: blue while the context is simply being used, the warning's and
 		     then the danger's colour as it runs short -->
-		<div class="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+		<div class="lt-context-gauge h-1.5 w-full overflow-hidden rounded-full bg-muted">
 			<div
 				style:width="{gauge.contextPercent}%"
 				class={[
