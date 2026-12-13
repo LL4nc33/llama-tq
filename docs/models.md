@@ -118,6 +118,11 @@ llama-server -m Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf -ngl 99 -fa on -t 6
   --n-cpu-moe 30 -fit off --jinja
 ```
 
+The same command recorded with the CUDA archive of v2026.12.12 (2026-12-13, `--reasoning off` added): KV cache
+1920 MiB, indexer cache 1360 MiB, 9910 MiB on the GPU, 37.8 t/s for a short answer.
+
+![Terminal: llama-server with -c 524288 -ctk ktq2_1 -ctv vtq2_1 on one RTX 2060, the memory lines of the log, nvidia-smi and one answer](images/term-512k.svg)
+
 - `--no-tq-deferred-k --no-tq-deferred-v`: without them the cache keeps an f16 staging copy of K as large as the
   context, which cancels the savings.
 - `-fit off`: the automatic fit keeps about 1 GB in reserve and refuses these setups, which run.

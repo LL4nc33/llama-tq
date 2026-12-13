@@ -451,6 +451,12 @@ window) need it only for some layers.
 Decode speed per GPU and KV type: [benchmarks](benchmarks/README.md); models on 2× RTX 2060: [models.md](models.md). The April 2026 tables from
 this page are in [history](benchmarks/history/2026-04-turboquant.md).
 
+A recorded run (2026-12-13, CUDA archive of v2026.12.12, one RTX 2060 12 GB): `llama-bench` with Qwen3-4B-Instruct-2507
+Q4_K_M, generation of 64 tokens after a 32k context, in t/s: f16/f16 37.87, f16/`vtq4_1` 45.03, `ktq4_1`/f16 43.27,
+`ktq4_1`/`vtq4_1` 45.40.
+
+![Terminal: llama-bench with -ctk f16,ktq4_1 -ctv f16,vtq4_1 at a depth of 32768 on one RTX 2060](images/term-kv-bench.svg)
+
 ## How It Works
 
 ### KTQ — K-cache quantization

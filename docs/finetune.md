@@ -55,6 +55,13 @@ above 1 sets how many). Any file whose name does not end in `.jsonl` is plain te
 with thinking on or off (Gemma 4 adds `<|think|>` to the system turn, Qwen changes the generation
 prompt), and an adapter trained on one form only partly transfers to the other.
 
+A recorded run of the [appointment task](../examples/training/termine/README.md) (2026-12-13, CUDA archive of
+v2026.12.12, one RTX 2060 12 GB, Qwen3-4B-Instruct-2507 Q4_K_M): two epochs in 304 s (shown 20 times faster),
+validation loss 0.00001, then the server with `--lora termine.lora.gguf` reaches 100 % exact match on the 100 held-out
+examples and answers a new message.
+
+![Terminal: gen_termine.py, llama-finetune with an attention LoRA, eval_termine.py with 100 % exact match, one answer with the adapter](images/term-finetune.svg)
+
 ## Options
 
 | Option | Effect |
