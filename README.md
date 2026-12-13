@@ -30,9 +30,9 @@ cards and an A40 measured on rented cloud GPUs.
   [Status](#status)
 - [Vulkan](docs/vulkan.md): the TurboQuant KV cache types without CUDA; tested on NVIDIA GPUs only (RTX 2060, RTX 3060),
   AMD and Intel are untested
-- [Qwen4-35B-A3B](docs/models.md#qwen4-35b-a3b-qwen4exp) with up to 512k context on one 12 GB GPU; on two RTX 2060 with `-sm tensor`
-  it decodes as fast as Strata (another inference engine) and 20-27 % faster than upstream, but prefills a 27k prompt slower than both
-  ([comparison](docs/benchmarks/README.md#against-other-engines-two-gpus), 2026-12-12)
+- [Qwen4-35B-A3B](docs/models.md#qwen4-35b-a3b-qwen4exp) with up to 512k context on one 12 GB GPU; decode, prefill and
+  answer quality on one and two RTX 2060 are measured against other engines with the same model files
+  ([benchmarks](docs/benchmarks/README.md#against-other-engines-two-gpus), 2026-12-12)
 
 ## Status
 

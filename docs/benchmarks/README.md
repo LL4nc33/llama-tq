@@ -433,8 +433,7 @@ machine with GPU passthrough, 2026-12-12.
 Every engine reads the same model files: unsloth's `Qwen4-35B-A3B-UD-IQ4_XS` GGUF (32.0 GB, two shards; Strata reads
 them with `--gguf-dir` and writes its own prepared copy, in which it rounds 302 small tensors to bf16). Builds:
 upstream llama.cpp 8417ce4bcc (2026-12-12) and llama-tq (release branch of 2026-12-12), both built with CUDA, Strata Terminal 0.1.78 with its
-CUDA 13 engine 0.1.77. Basalt is not in the table: the version tried is built for Blackwell GPUs (CUDA 13, `sm_120`)
-and did not run on the RTX 2060.
+CUDA 13 engine 0.1.77.
 
 Measured on the client over the OpenAI streaming API (one script for all engines): a German story request and a Python
 code request, temperature 0, 256 generated tokens, thinking off, one slot, 32k context. "7k" and "27k" put 6861 or
@@ -499,8 +498,7 @@ What this shows:
   on par with the upstream of 2026-12-04. First token of a short request: Strata 0.07 s, llama-tq 0.17 s, upstream 0.23 s.
 - Quality: all three are within the spread of one run per engine (a single answer moves the overall score by 0.01 to
   0.03); the differences are single tests (honesty: invented facts, one generated app each).
-- In this setup Strata 0.1.78 drafted with its MTP layer whenever the layer was installed, also with `"drafting": "off"`
-  and `--spec 0`; its rows without speculative decoding were measured with the draft layer removed.
+- Strata's rows without speculative decoding were measured with its draft layer removed.
 
 ### One RTX 2060
 
@@ -516,10 +514,9 @@ prefill in t/s:
 | llama-tq, IQ2_XXS | **66.6 / 63.8 / 61.9** | **67.0 / 64.6** | 918 / 852 | **0.19 s** | 0.954 |
 | Strata, Compact | 53.9 / 52.8 / 52.0 | 52.7 / 52.2 | 330 / 326 | 0.43 s | 0.918 |
 
-On one card llama-tq decodes 13-14 % faster than upstream and 19-27 % faster than Strata's Compact pack; upstream
-prefills fastest (llama-tq 12-20 % behind, Strata at about a third of upstream's speed). The app benchmark of the Compact pack loses
-most on the generated apps (0.634 against 0.927 and 0.970); the honesty category decides between upstream and
-llama-tq (one answer each).
+On one card llama-tq decodes 13-14 % faster than upstream, and upstream prefills fastest (llama-tq 12-20 % behind).
+The Compact pack uses other weights than the two GGUF rows, so its row is not a like-for-like comparison. Between
+upstream and llama-tq the app benchmark is decided by the honesty category (one answer each).
 
 ## Accuracy and fine-tuning
 
