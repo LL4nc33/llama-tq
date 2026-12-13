@@ -58,6 +58,8 @@
 }
 
 :root {
+	/* the page's grain: fractal noise, black at 2.5 % */
+	--lt-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .025 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 	--font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 
 	/* the brand's grey steps, warm: what a component takes straight from the scale follows the tone */
@@ -172,16 +174,21 @@ pre {
 	--fill-info: var(--action-primary);
 }
 
-/* the page is a material, not a flat tone: a faint grain, and a glow of the accent rising from the bottom edge */
+/* the page is a material, not a flat tone: a faint grain; on the empty start page a glow of the accent rises from
+   the bottom edge as well (in a chat the fade behind the chat form is the page's flat tone, and a glow would show
+   its edge) */
 body {
+	background-image: var(--lt-grain);
+	background-attachment: fixed;
+}
+body:has(.lt-greeting-logo) {
 	background-image:
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .025 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+		var(--lt-grain),
 		radial-gradient(
 			64% 30% at 50% 106%,
 			color-mix(in oklch, var(--action-primary) 10%, transparent),
 			transparent 72%
 		);
-	background-attachment: fixed;
 }
 
 /* the pixel face over the greeting sits on a soft tile, like an app icon */
@@ -308,4 +315,24 @@ body {
 }
 .dark [data-slot='switch'] {
 	--surface-muted: color-mix(in oklch, var(--fg-default) 18%, transparent);
+}
+
+/* desktop settings groups: rows divided by hairlines as in a grouped list (a block of essential fields brings its
+   rows in one wrapper), fields filled rather than outlined */
+.lt-settings-card > .lt-settings-rows {
+	gap: 0;
+}
+:is(.lt-settings-card, .lt-settings-card > .lt-settings-rows) > :not(.lt-settings-rows) {
+	padding: 0.875rem 1rem;
+}
+:is(.lt-settings-card, .lt-settings-card > .lt-settings-rows) > * + * {
+	border-top: 1px solid color-mix(in oklab, var(--line-default) 60%, transparent);
+}
+.lt-settings-card :is([data-slot='input'], [data-slot='textarea']) {
+	border-color: transparent;
+	background-color: var(--surface-muted);
+	box-shadow: none;
+}
+.lt-settings-card :is([data-slot='input'], [data-slot='textarea']):focus-visible {
+	border-color: var(--line-focus);
 }

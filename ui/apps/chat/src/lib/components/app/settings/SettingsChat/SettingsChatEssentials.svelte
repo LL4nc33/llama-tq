@@ -31,7 +31,7 @@
 	}
 </script>
 
-<div class="flex flex-col gap-6">
+<div class="lt-settings-rows flex flex-col gap-6">
 	{#each fields as field (field.key)}
 		{#if field.type === SettingsFieldType.SELECT}
 			<div class="flex items-center justify-between gap-6">
