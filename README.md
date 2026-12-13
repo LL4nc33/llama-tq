@@ -79,7 +79,7 @@ This is the case the fork is built for. With an f16 KV cache or a short context 
 |---|---|
 | CUDA | main backend, tuned on Turing (RTX 20) |
 | Vulkan | TurboQuant types and tensor split, tested on NVIDIA |
-| CPU | TurboQuant types and training |
+| CPU | TurboQuant types and training, tested on x86-64 |
 | Metal | upstream code, untested |
 
 Every feature with its test: [status](docs/status.md).
