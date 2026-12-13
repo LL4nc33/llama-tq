@@ -44,7 +44,7 @@ State of 2026-12-12.
 The training scores here (exact match, or the answer contained in the reply) are measured on held-out examples
 that are not in the training data, partly asked in phrasings never trained ([finetune.md](finetune.md)).
 
-- [x] 13 architectures reach 100 % on the held-out test task ([finetune.md](finetune.md)).
+- [x] 13 models reach 100 % on the held-out test task ([finetune.md](finetune.md)).
 - [x] Qwen4-35B-A3B trains on two 12 GB GPUs (100 % on the held-out test task).
 - [x] LoRA on MoE experts, models larger than VRAM, flash attention backward, resume with optimizer state.
 - [x] Gated DeltaNet gradients checked against a reference after the fix of 2026-12-09 (Qwen3.5-0.8B, per tensor within
@@ -96,7 +96,7 @@ that are not in the training data, partly asked in phrasings never trained ([fin
 - [x] MoE models train (the softmax backward fix of 2026-12-08).
 - [x] LoRA training keeps the model memory-mapped: the base weights are not copied into private memory.
 - [x] Qwen4-35B-A3B trains on the CPU alone: the `klassen` task from 28 % to 100 % (held out) in one epoch (KL divergence to the
-  base model 0.08, as with CUDA), 1.5 h on 84 threads of a Xeon E5-2699 v4 (2026-12-10).
+  base model 0.08, CUDA 0.09), 1.5 h on 84 threads of a Xeon E5-2699 v4 (2026-12-10).
 - [x] A model larger than 4B completes a run on the CPU (the Qwen4-35B-A3B run above, with evaluation and KL divergence).
 
 ## Vulkan inference

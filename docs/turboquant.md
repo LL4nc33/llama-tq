@@ -3,7 +3,7 @@
 **Status (2026-10-16):** the short names `ktq2`-`ktq4` and `vtq2`-`vtq4` now select the trellis types (`ktq*_3s`,
 `vtq*_2s`), the most accurate type of each bit width; the number is the bits per value. They run on CUDA in the GQA and
 vector decode kernels; verify and prompt batches convert them to f16 for the tensor-core kernel. Against the codebook types of the same bits (`ktq*_1` / `vtq*_1`, still available by their full
-names) the KL divergence drops 3-4 times on Qwen3-4B, and 2-bit K no longer loses long-context retrieval (0/36 → 26-29/36
+names) the KL divergence drops 3-5 times on Qwen3-4B, and 2-bit K no longer loses long-context retrieval (0/36 → 26-29/36
 copies). The price is speed, because the trellis encoder runs after the prompt and for every new token: on Qwen3-4B
 decode is 12-14 % slower on an empty context, 21-22 % at 8k and 31-34 % at 32k (two RTX 2060, 2026-10-29), and the
 first prompt takes 1.5-1.9 times as long (before the encoder work of 2026-10-17: decode
@@ -53,7 +53,7 @@ away from an f16 cache; 0 is identical ([Accuracy](#accuracy)).
 - `-ctk q8_0 -ctv vtq4_1` (6.5 bpw) stays close to that at full speed; it is the choice for models that need 8-bit K
   such as gpt-oss.
 - For more context: `-ctk ktq4 -ctv vtq4` (4.6 bpw, Qwen3-4B KLD 0.0066) is more accurate than `q4_0` / `q4_0`
-  (4.5 bpw, 0.030) on Qwen3-4B, the model measured for this pair. `-ctk ktq3 -ctv vtq3` (3.6 bpw, 0.020) is as accurate as the codebook pair `ktq4_1` / `vtq4_1`
+  (4.5 bpw, KLD 0.030) on Qwen3-4B. `-ctk ktq3 -ctv vtq3` (3.6 bpw, 0.020) is as accurate as the codebook pair `ktq4_1` / `vtq4_1`
   (5.0 bpw): take the codebook pair when the memory is there, it decodes 14-52 % faster.
 - `-ctk ktq2 -ctv vtq2` (2.6 bpw, 0.086) is the smallest cache that still retrieves exact text from a long context on
   Qwen3-4B (26-29/36 copies, f16 32/36); with `q8_0` V 29-30/36. The 2-bit codebook K (`ktq2_1`) fails there completely.
@@ -100,7 +100,7 @@ cmake --build build -j$(nproc) --target llama-server
 Pick a tier by passing two cache-type flags. `-fa on` is required.
 
 ```bash
-# Accurate: at the noise floor of the model (see Accuracy), faster than f16 from 16k context on (Qwen3-4B: +18 % at 32k)
+# Accurate: at the noise floor of the model (see Accuracy), faster than f16 from 16k context on (Qwen3-4B: +18 % at 32k, benchmarks/README.md)
 ./build/bin/llama-server -m model.gguf -fa on -ngl 99 -ctk q8_0 -ctv q8_0
 
 # Accurate and compact: 8-bit K, 4-bit codebook V (6.5 bpw), as fast as q8_0
@@ -169,7 +169,7 @@ Why the outliers: in real K one or two channels carry most of the energy of ever
 channel holds 27-87 % of ||k||², in up to 99 % of the tokens the same channel). Rotated, such a block is a near-binary
 ±c pattern. The codebook types fit it well with their per-32 scale search; a trellis, whose reconstruction values follow
 a fixed Gaussian table, only reaches its Gaussian error rate, relative to the whole ||k||². The first version without
-outliers (`ktq*_2s`, 2.25/3.25/4.25 bpw) therefore lost to `ktq*_1` on real models (Qwen3-4B KLD: 4.54 / 0.256 / 0.036 vs
+outliers (`ktq*_2s`, 2.25/3.25/4.25 bpw) therefore lost to `ktq*_1` on real models (Qwen3-4B KLD, before the fix of 2026-10-21: 4.54 / 0.256 / 0.036 vs
 `ktq2_1` 0.326, `ktq3_1` 0.073, `ktq4_1` 0.024) although it won on synthetic Gaussian data. Without the outliers the
 remainder is near-Gaussian after the rotation, where the trellis beats the codebook per bit.
 
@@ -308,7 +308,8 @@ tokens, `-fa on`) with the cache really quantized during prefill (`--no-tq-defer
 better; in brackets the share of positions where the most likely token is unchanged. Measured 2026-10-21 on two RTX
 2060 with the activation-sum fix of that day ([CHANGELOG](../CHANGELOG.md#2026-10-21)). It lowered the noise floor
 (Qwen3-4B 0.0030 → 0.00065, Gemma 4 0.32 → 0.15) and with it the small values; the ranking of the KV types stayed the
-same apart from near-ties. On gpt-oss (head size 64) the trellis types fall back to the codebook types of the same bits;
+same apart from near-ties. A new run of 2026-11-27 gives Qwen3-4B values within a few percent of these
+([benchmarks](benchmarks/README.md#kv-cache-types-against-q4_0-one-gpu)). On gpt-oss (head size 64) the trellis types fall back to the codebook types of the same bits;
 on Gemma 4 12B and Qwen3.8-27B they were measured later against `q4_0` ([benchmarks](benchmarks/README.md#kv-cache-types-against-q4_0-one-gpu), 2026-11-27; see also the retrieval test on Gemma 4 26B below). Before the fix, the Qwen3-4B column
 was repeated on an RTX A40, RTX 4090 and RTX 5090 (release tree of 2026-10-16): every pair within ±6 % of two RTX 2060.
 
@@ -399,7 +400,8 @@ on one RTX 2060, 36 prompts (6 documents, target sections at 10-85 % of the cont
 
 ¹ 2026-10-16 on two RTX 2060, same prompts. ² release tree of 2026-10-16, two RTX 2060, same prompts (f16, `q8_0`,
 `ktq4_1` / `vtq4_1` and `ktq2` / `vtq2` gave the same counts as above again). ³ 2026-10-17 after the CPU/CUDA encoder
-parity change (the CUDA encoder picks a different, equally good path in some blocks), two RTX 2060, same prompts.
+parity change (before it, the CUDA encoder picked a different, equally good path in some blocks), two RTX 2060, same
+prompts.
 
 - With 4-bit K or more every pair copies as well as f16 on Qwen3-4B; 3-bit K loses a few prompts (`ktq3` / `vtq3`
   30-31/36, `ktq3_1` / `vtq3_1` 28/36). The prompts that fail are mostly the same ones for every type (the model picks the
@@ -464,7 +466,7 @@ float[32] -> normalize -> per-block sign flip -> FWHT -> scale search over the L
    at d=32 (the marginal of a unit vector coordinate after random rotation). The block is assigned to the nearest
    centroids at 32 trial scales of the codebook (0.36x .. 1.60x); the assignment with the smallest angle to the block wins
    (since 2026-10-11; before, one assignment at the nominal scale). Only the 2-4 bit types search; 1 bit stores the sign.
-5. **Unbiased scale:** store `||x|| / <x_hat, c>`, which keeps the component of the reconstruction along the input exact.
+5. **Unbiased scale** (codebook types; the trellis types keep the norm of the block): store `||x|| / <x_hat, c>`, which keeps the component of the reconstruction along the input exact.
    A least-squares scale would shrink every block, and the attention average over many tokens keeps that shrink. Before
    2026-10-11 the scale kept the length of the block (`||x|| / ||c||`, "norm correction").
 6. **Sign bits:** Store the 32 precomputed signs in `sb[4]` (32 bits). Dequant reads bits, never re-runs Philox.
@@ -530,8 +532,8 @@ best predecessor, so the DP keeps one value per butterfly, 2^(L-K) per step). Fo
 memory and each thread keeps its codes in registers. For L = 16 a row is 16-64 KiB: each thread keeps the DP values of
 its butterflies in registers and exchanges them through a 32 KiB shared buffer (two rounds at 2 bits), keeps a quarter
 of its codes in registers and reads the rest from L2 at every step, and the backtrack walk loads only the bytes it can
-reach. The backtrack pool holds at least one slot per SM and 32 MiB: 2 MiB slots at L = 16 (68 MiB on an RTX 2060 12 GB with
-34 SMs), 128 KiB slots at L = 12 (32 MiB); `GGML_CUDA_VTQ_POOL_SLOTS` sets the slot count.
+reach. The backtrack pool holds at least one slot per SM and 32 MiB: 2 MiB slots at L = 16 (60 MiB on an RTX 2060 12 GB with
+30 SMs), 128 KiB slots at L = 12 (32 MiB); `GGML_CUDA_VTQ_POOL_SLOTS` sets the slot count.
 
 At L = 12 (since 2026-10-17) the readers of a DP segment sit in one warp, so the DP reads shared memory without bank
 conflicts, and one warp picks the outliers of the K types. A decoded token writes a few trellis blocks per cache and each

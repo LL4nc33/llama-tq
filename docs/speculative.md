@@ -217,8 +217,8 @@ gains the most, at long context draft max 3. One GPU, Gemma 4 12B and Qwen3.6-35
   `-md mtp-gemma-4-12B-it-Q8_0.gguf -ngld 99 --spec-type draft-mtp --draft-max 7`. Qwen3.5/3.6/3.8 carry the layer,
   so `--spec-type draft-mtp` alone is enough.
 - Draft length: dense models gain from long drafts on code and rewrites (7 on Gemma 4 12B); prose gains little beyond
-  draft max 3. On the MoE Qwen3.6-35B-A3B, MTP gains on code and rewrites with draft max 3 but loses on prose
-  at every draft length, so leave it off for chat that is mostly prose.
+  draft max 3. On the MoE Qwen3.6-35B-A3B, MTP gains on code and rewrites with draft max 3 but little on prose (+3 %
+  with draft max 1, even with draft max 3), so for chat that is mostly prose it hardly pays.
 - `LLAMA_MTP_DECAY=1.0` (the same `--draft-p-min` for every draft position) against the default 0.70 (2026-10-20, before the
   activation-sum fix of [2026-10-21](../CHANGELOG.md#2026-10-21)): on Gemma 4 12B with draft max 7 faster on prose and
   rewrites (+11 %) and within 2 % on code, on Qwen3.8-27B with draft max 3 faster on all three prompts, on
@@ -292,13 +292,14 @@ unchanged at temperature 0. Prose gains less; repeat-heavy text is still best se
 ### Earlier notes on the 2x ceiling
 
 With single-layer MTP heads and n-gram caches alone, a universal 2x was not reachable on
-2x 12 GB with IQ2 MoE models; MTP drafts on dense Qwen3.8 even cost 10-14 % (2026-08, 2x RTX 2060 12 GB). Block drafting
+2x 12 GB with IQ2 MoE models; MTP drafts on dense Qwen3.8 even cost 10-14 % (2026-08, 2x RTX 2060 12 GB, before the
+MTP fix of 2026-10-15; since then MTP gains on Qwen3.8-27B too, see [tensor-split.md](tensor-split.md)). Block drafting
 (DFlash above) reaches about 1.7-1.8x on code. Repeat-heavy workloads (lists, code
 boilerplate, log scanning) reach 1.5-3.8x with `ngram-cache` / `ngram-mod`.
 
 ### Hybrid-recurrent fix
 
-Prior to 2026-06-08, ngram-* and draft-simple spec types silently corrupted
+Before a fix in June 2026, ngram-* and draft-simple spec types silently corrupted
 output on hybrid-recurrent models (qwen35) because `need_n_rs_seq()` only
 returned a non-zero value for DRAFT_MTP. With `n_rs_seq = 0`, partial seq_rm
 on hybrid models fails and the server falls back to `spec_ckpt.load_tgt`

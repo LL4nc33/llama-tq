@@ -140,7 +140,7 @@ llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf -ngl 99 -fa on -t 6 
   in 23-56 s each.
 - **App benchmark** (36 tests: seven single-file web apps checked in a browser, text and code tasks, five languages,
   tool calls, multi-turn, questions without an answer, 8k and 32k context; 2026-12-09): 0.962 with thinking off, 0.921 with
-  thinking on. All seven apps passed except one partial check (a sand simulation drew too few colours; with thinking
+  thinking on. All seven apps passed except one partial check (a sand simulation drew too few colors; with thinking
   on, the self-playing snake once scored nothing within 10 s). Long context, languages and multi-turn passed fully.
 - **What failed, and why:**
   - Thinking off: two arithmetic mistakes (a train timetable, a weekday) and one invented law paragraph instead of

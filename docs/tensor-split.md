@@ -18,7 +18,7 @@ llama-server -m model.gguf -ngl 99 -fa on -sm tensor -fit off -c 65536 -ctk q8_0
 | Variable | Effect |
 | --- | --- |
 | `GGML_CUDA_HOST_ALLREDUCE_BF16=0` | sends the partial sums as f32 instead of bf16 (twice the traffic; on Qwen4-35B-A3B the KL divergence to `-sm layer` was 0.0188 with f32 and 0.0196 with bf16, within the noise) |
-| `GGML_CUDA_HOST_ALLREDUCE=0` | disables the host reduction (upstream behaviour) |
+| `GGML_CUDA_HOST_ALLREDUCE=0` | disables the host reduction (upstream behavior) |
 | `GGML_CUDA_ALLREDUCE_HOST=1` or `0` | uses the host reduction or NCCL in a build with NCCL, whatever the peer access |
 | `GGML_CUDA_HOST_ALLREDUCE_LL=0` | the flag protocol also for small sums; a number above 1 sets the size of the small sums (default 32768 values, at most 65536) |
 | `GGML_CUDA_HOST_ALLREDUCE_CE=0` | the flag protocol also for large sums; a number above 1 sets where large sums start (default 262144 values) |

@@ -10,6 +10,7 @@ wait, `nvidia-smi`.
 | `retrieval.py` | Long-context copy task: builds a deterministic ~29k-token changelog prompt, sends it to `llama-server`, checks whether one section was copied exactly. Also records prefill and decode speed and draft acceptance per request. |
 | `retrieval.sh` | Pass rate of the copy task per KV cache configuration over a prompt set (default 36 prompts), one server at a time. |
 | `server-turn.py` | First prompt and follow-up turn on a running server: prompt tokens, prompt speed, wall time, decode speed, md5 of the output. |
+| `mtp-bench.py` | MTP decode speed and draft acceptance on three prompts (prose, code, rewrite) against a running server (`--url`, `--max-tokens`, `--reps`). |
 | `spec-bench.py` | Speculative decoding (MTP, n-gram, draft model) with 1 or more concurrent requests: wall time, decode speed, accepted / generated draft tokens, md5 of the output. |
 | `bench-abba.sh` | `llama-bench` of two builds in the order A, B, B, A per model and K/V pair, mean per build. |
 | `bench-table.py` | Mean `llama-bench` speed per build, model, K/V pair and test from `-o jsonl` files (used by the two shell scripts that run `llama-bench`). |
@@ -180,7 +181,7 @@ python3 scripts/eval/mtp-bench.py --url http://127.0.0.1:8899; kill %1
 
 The other Gemma rows: `--draft-max 3` without `LLAMA_MTP_DECAY`, and `--draft-max 5` with it. Qwen3.6-35B-A3B: `-m
 $M/Qwen_Qwen3.6-35B-A3B-IQ2_XXS.gguf -c 8192` and `--spec-type draft-mtp --draft-max 1` (or 3) without `-md`; the model
-carries its MTP layer. Upstream (`23b0202`, built as in [Against upstream](#against-upstream-two-gpus)) takes
+carries its MTP layer. Upstream (`3f03b17724`, built as in [Against upstream](#against-upstream-two-gpus)) takes
 `--spec-draft-n-max N` instead of `--draft-max N`. The batch costs in the text below the tables: `llama-bench -m
 $M/Qwen_Qwen3.6-35B-A3B-IQ2_XXS.gguf -ngl 99 -fa 1 -ctk q8_0 -ctv q8_0 -p 1,2,4,8 -n 0 -r 5 -o jsonl` alternated
 with upstream (fork, upstream, fork, upstream); the time per batch is `avg_ns` of each line.
@@ -240,7 +241,7 @@ corpus of model answers, wikitext, German text and code by frequency).
 ## Speculative decoding, two GPUs
 
 [benchmarks, Speculative decoding, two GPUs](../../docs/benchmarks/README.md#speculative-decoding-two-gpus).
-Qwen3.6-35B-A3B Q4_K_M on two GPUs, short prompts (rows "release tree, 2026-10-16" and the two-request sentence):
+Qwen3.6-35B-A3B Q4_K_M on two GPUs, short prompts (rows "short (2026-10-30)" and the two-request sentence):
 
 ```bash
 MTP="--spec-type draft-mtp --draft-max 3 --draft-min 0"
@@ -289,8 +290,8 @@ commands with `-sm tensor` added to `S` and `GGML_CUDA_HOST_ALLREDUCE_BF16=1` in
 ## Against upstream, two GPUs
 
 [benchmarks, Against upstream](../../docs/benchmarks/README.md#against-upstream-two-gpus). Upstream llama.cpp at
-`23b0202` built the same way as the fork (`git clone https://github.com/ggml-org/llama.cpp upstream && git -C upstream
-checkout 23b0202`, then `cmake -B build -DGGML_CUDA=ON` in it). The script's default arguments are the table's
+`3f03b17724` built the same way as the fork (`git clone https://github.com/ggml-org/llama.cpp upstream && git -C upstream
+checkout 3f03b17724`, then `cmake -B build -DGGML_CUDA=ON` in it). The script's default arguments are the table's
 (`-p 2048 -n 128 -b 2048 -ub 512 -d 0,32768 -r 1`, plus `-ngl 99 -fa 1 -t 4`):
 
 ```bash

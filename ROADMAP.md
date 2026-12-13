@@ -8,7 +8,7 @@ the history in the [changelog](CHANGELOG.md).
 | Area | Summary | Details |
 |------|---------|---------|
 | **TurboQuant KV cache** | `ktq*` (K) and `vtq*` (V) cache types, codebook (`*_1`) and trellis (short names `ktq2`-`ktq4`, `vtq2`-`vtq4`); every K/V pair of them, f16, `q8_0`, `q5_0` and `q4_0` runs on CUDA, with GQA, vector and tensor-core decode kernels (CUDA sm_75+), and on Vulkan. | [turboquant.md](docs/turboquant.md), [vulkan.md](docs/vulkan.md) |
-| **Fine-tuning on quantized models** | LoRA directly on quantized GGUFs: attention, MoE experts, Gated DeltaNet and hyper-connection layers, flash attention backward, gradient checkpointing, chat JSONL with loss mask, resume, models larger than VRAM, quantization-aware training on the GPU, backward passes for GELU, every GLU form and Mamba; 13 evaluated architectures at 100 % on the held-out test task with CUDA; the CPU and Vulkan train to the same result on the models tested there. | [finetune.md](docs/finetune.md) |
+| **Fine-tuning on quantized models** | LoRA directly on quantized GGUFs: attention, MoE experts, Gated DeltaNet and hyper-connection layers, flash attention backward, gradient checkpointing, chat JSONL with loss mask, resume, models larger than VRAM, quantization-aware training on the GPU, backward passes for GELU, every GLU form and Mamba; 13 evaluated models at 100 % on the held-out test task with CUDA; the CPU and Vulkan train to the same result on the models tested there. | [finetune.md](docs/finetune.md) |
 | **Tensor split without P2P** | `-sm tensor` across GPUs without peer access or NCCL, partial sums reduced through pinned host memory. | [tensor-split.md](docs/tensor-split.md) |
 | **Speculative decoding** | MTP drafts from the model's own head (Qwen3.5/3.6, several slots), n-gram modes, DFlash / DFlash2 block diffusion; verify batches of 2-16 queries read the quantized KV cache directly. A vision projector can be loaded next to it (requests with images run without speculation). | [speculative.md](docs/speculative.md) |
 | **Ternary weights** | `PQ2_0` / `PTQ1_0` group-128 ternary types with Hadamard-rotated activations, CUDA mat-vec / MMQ kernels. | [models.md](docs/models.md) |
@@ -45,6 +45,6 @@ the history in the [changelog](CHANGELOG.md).
 - **TurboQuant:** the trellis types are slower than the codebook types (first prompt 1.5-1.9 times as long, decode
   12-34 % slower); 2- and 3-bit codebook K lose a lot of
   accuracy, and gpt-oss needs 8-bit K. Details: [turboquant.md#known-issues](docs/turboquant.md#known-issues).
-- **Fine-tuning:** examples packed into one window are not isolated from each other; with Vulkan it takes about 1.2
+- **Fine-tuning:** examples packed into one window are not isolated from each other; with Vulkan it takes 1.2 to 1.8
   times as long as with CUDA ([finetune.md](docs/finetune.md#known-issues)).
 - **Model-specific** (e.g. Gemma 4 perplexity on wikitext): [models.md#known-limitations](docs/models.md#known-limitations)

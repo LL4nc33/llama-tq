@@ -137,7 +137,7 @@ comparable. Data generator, prompts, conventions,
 the exact training input, evaluation script and the PyTorch reference are in
 [examples/training/termine](../examples/training/termine/README.md).
 
-All 14 evaluated models (13 architectures; Qwen4-35B-A3B below) reach 100 % exact match on the held-out examples, some only after tuning the learning rate or the
+All 14 evaluated models reach 100 % exact match on the held-out examples, some only after tuning the learning rate or the
 number of epochs (the table lists every run, including the ones that stopped below 100 %): Qwen3-4B, Qwen3.5-0.8B, Qwen3.8-27B, Qwen3.8-Flash-Next, Qwen3.6-35B-A3B,
 Ternary-Bonsai-2-27B, K2-Horizon-MoVA-36B-A4B, Kolibri-1, Gemma-4-12B, Gemma-4-26B-A4B, gpt-oss-20b, Ministral-3-3B,
 Granite-4.0-H-350M (Mamba-2 hybrid, also with Vulkan).
@@ -243,7 +243,7 @@ per-step overhead that the fixes removed had dominated (396 s before).
 otherwise the scheduler copies every host expert the training graph uses to the GPU at once. The host
 experts then run forward and backward on the CPU (Kolibri-1 Q3_K_S, 31.5 GiB, experts of 32 of 50 layers in
 host memory: ~52 s per 256-token window). Use `--checkpoint-every` for such runs: a run without checkpoints loses
-all progress when it is interrupted (here a host reset after 2.6 hours); `--checkpoint-every 20` keeps a resumable checkpoint every 20 windows. Serve
+all progress when it is interrupted; `--checkpoint-every 20` keeps a resumable checkpoint every 20 windows. Serve
 the adapter with the same placement (`-ot` for the host experts, small `-ub`): `--lora` adds compute buffers
 that an automatic placement made without the adapter does not reserve.
 
@@ -291,12 +291,12 @@ learns new facts slowly; add the feed-forward or expert weights and more epochs 
 ⁴ Windows of 1024 tokens with a physical batch of 256 (`-ub 256`): the training graph of 1024 at once did not fit
 in the 46 GB of the card.
 ⁵ One epoch (stopped after the first; the validation loss was 0.00001).
-⁶ CPU only, one epoch, 84 threads of a Xeon E5-2699 v4: 1.5 h of training, the same accuracy and KL divergence as
-with CUDA.
+⁶ CPU only, one epoch, 84 threads of a Xeon E5-2699 v4: 1.5 h of training, the same accuracy as with CUDA and a similar KL divergence
+(0.08 against 0.09).
 
 What the runs show:
 
-- Behaviour and format (a label, a tool call, a JSON summary after several turns, a reasoning layout) are learned in two
+- Behavior and format (a label, a tool call, a JSON summary after several turns, a reasoning layout) are learned in two
   epochs on every model, and the adapter moves the model little on general text (KLD 0.003-0.1).
 - `denken` is limited by the model, not by training: the steps are trained on the 0.8B model as well, it then gets the
   arithmetic of 11-14 % of the invoices wrong, Qwen3-4B of 10 % (a wrong product or sum in the steps, once the VAT
@@ -363,6 +363,8 @@ for the same layout), so the entries are the steadier measure.
 
 ## Known issues
 
+- **Two results are from before the gradient fixes of 2026-12-09:** Ternary-Bonsai-2-27B and Qwen3.8-Flash-Next were
+  not trained again after them ([status](status.md#cuda-training)).
 - **Packed windows are not isolated:** the examples packed into one window attend to the examples before them, and the
   recurrent state of Gated DeltaNet layers carries over from one example to the next. On the list task this did not
   change the result measurably ([long examples](#examples-longer-than-the-window)).

@@ -88,7 +88,7 @@ averaged (RTX 5090: one round). Decode at empty / 32k context in t/s:
 | `ktq2` / `vtq2` | 2.6 | 86 / 55 | 138 / 98 | 166 / 120 |
 
 At 32k context the codebook pairs and `q4_0` decode 16-46 % faster than f16 (`q8_0` 17-23 %); the trellis pairs
-(encoder per token) stay 35-45 % below the codebook pairs and below f16, as on the RTX 2060. Verify batches of 16 queries at 32k
+(encoder per token) stay 35-45 % below the codebook pairs and below f16 (RTX 2060: 31-34 %). Verify batches of 16 queries at 32k
 (speculative decoding): `ktq3` / `vtq3` 706 / 1151 / 1413 t/s, `ktq4_1` / `vtq4_1` 574 / 979 / 1290, `q8_0` / `q8_0` 463 /
 741 / 992 (A40 / 4090 / 5090). In the same run `test-backend-ops` passed every TurboQuant `SET_ROWS`, `GET_ROWS` and
 flash-attention case it reached on all three GPUs and on a TITAN RTX (Turing), and the KL divergence of every pair

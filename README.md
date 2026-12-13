@@ -18,7 +18,7 @@ cards and an A40 measured on rented cloud GPUs.
 
 ## What it adds
 
-- [TurboQuant KV cache](docs/turboquant.md): 2.6 to 6.5 bits per value (`q8_0` 8.5, f16 16). `ktq4` / `vtq4` (4.6 bpw)
+- [TurboQuant KV cache](docs/turboquant.md): 2.6 to 6.5 bits per value, bpw (`q8_0` 8.5, f16 16). `ktq4` / `vtq4` (4.6 bpw)
   is more accurate than `q4_0` (4.5 bpw) on the three models measured, but decodes slower; the 2-bit types are clearly
   less accurate ([measurements](docs/benchmarks/README.md#kv-cache-types-against-q4_0-one-gpu))
 - [Faster than upstream](#supported-gpus) with a quantized KV cache at long context, as accurate as upstream within the
@@ -31,7 +31,7 @@ cards and an A40 measured on rented cloud GPUs.
 - [Vulkan](docs/vulkan.md): the TurboQuant KV cache types without CUDA; tested on NVIDIA GPUs only (RTX 2060, RTX 3060),
   AMD and Intel are untested
 - [Qwen4-35B-A3B](docs/models.md#qwen4-35b-a3b-qwen4exp) with up to 512k context on one 12 GB GPU; on two RTX 2060 it
-  decodes as fast as Strata and 20-27 % faster than upstream, but prefills a 27k prompt slower than both
+  decodes as fast as Strata (another inference engine) and 20-27 % faster than upstream, but prefills a 27k prompt slower than both
   ([comparison](docs/benchmarks/README.md#against-other-engines-two-gpus), 2026-12-12)
 
 ## Status
@@ -46,7 +46,7 @@ A checklist per backend, with the test behind every item: [status.md](docs/statu
 | **CPU** | upstream backend; the `ktq*_1` / `vtq*_1` types decode as fast as `q8_0`, the trellis and `_3s` types 29 % slower | x86-64 |
 | **TurboQuant KV cache** | CUDA (sm_75 and newer) and Vulkan | Qwen3-4B, Gemma 4 12B, Qwen3.8-27B, Qwen4-35B-A3B and the models in [models.md](docs/models.md) |
 | **Tensor split without P2P** | CUDA (faster than `-sm layer` on Qwen4-35B-A3B); Vulkan: prompt as fast as `-sm layer`, decoding slower | dense 27B models and Qwen4-35B-A3B on 2× RTX 2060 |
-| **LoRA training** | experimental; every new architecture needs its backward ops checked | CUDA: 13 architectures and Qwen4-35B-A3B on one task; CPU: Qwen3.5-0.8B and Qwen4-35B-A3B (one epoch to 100 %); Vulkan: Qwen3.5-0.8B and a MoE model to 100 %, 1.2 to 1.8 times the time of CUDA |
+| **LoRA training** | experimental; every new architecture needs its backward ops checked | CUDA: 13 models and Qwen4-35B-A3B on one task; CPU: Qwen3.5-0.8B and Qwen4-35B-A3B (one epoch to 100 %); Vulkan: Qwen3.5-0.8B and a MoE model to 100 %, 1.2 to 1.8 times the time of CUDA |
 
 ## Quick start
 
@@ -105,15 +105,15 @@ More models: [benchmarks](docs/benchmarks/README.md#against-upstream-two-gpus).
   slower than `q8_0` at 4k context ([numbers](docs/turboquant.md); the `ktq*_1` / `vtq*_1` types are as fast as
   `q8_0`), other backends (Metal, ROCm, SYCL) use the upstream KV types. On an RTX 2060 the Vulkan build decodes 7 %
   (Qwen3-4B) to 18 % (Qwen4-35B-A3B) slower than CUDA, on two RTX 2060 25 % (Qwen4-35B-A3B, `-sm layer`).
-- The web UI's own look (colours, type, motion, settings layout on top of upstream's Llama Chat) is experimental.
+- The web UI's own look (colors, type, motion, settings layout on top of upstream's Llama Chat) is experimental.
 - GGUFs with the architecture `bienenelfe1` (Kolibri-1 under the name upstream llama.cpp gives it since 2026-12-10) do
   not load yet; GGUFs with `kolibri1` do.
 - Long prompts prefill slower than current upstream on Qwen4-35B-A3B (27k tokens on two RTX 2060: 1024-1237 against
   1666 t/s): upstream's prefill changes for this model of December are not in this fork yet.
-- Fine-tuning is tested most with CUDA (13 architectures, Qwen4-35B-A3B on two 12 GB GPUs). CPU and Vulkan reach the
-  same result (Qwen3.5-0.8B 100 % on the appointment task; Vulkan also a MoE model, the CPU Qwen4-35B-A3B) but are
-  slower: Vulkan 1.2 to 1.8 times the time of CUDA on the same GPU (Qwen3.5-0.8B, Granite-4.0-H-350M), the CPU far more. Vulkan is tested on NVIDIA GPUs
-  only. What each backend has passed: [status](docs/status.md).
+- Fine-tuning is tested most with CUDA (13 models, Qwen4-35B-A3B on two 12 GB GPUs). CPU and Vulkan reach the
+  same result (Qwen3.5-0.8B 100 % on the appointment task; Vulkan also a MoE model, the CPU Qwen4-35B-A3B). Both are
+  slower: Vulkan takes 1.2 to 1.8 times the time of CUDA on the same GPU (Qwen3.5-0.8B, Granite-4.0-H-350M), the CPU
+  far more. Vulkan is tested on NVIDIA GPUs only. What each backend has passed: [status](docs/status.md).
 
 ## Help wanted
 

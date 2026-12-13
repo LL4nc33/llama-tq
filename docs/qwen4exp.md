@@ -200,7 +200,7 @@ split far more than layer order does:
 - Partial rollback of the recurrent state (`n_rs_seq`) is not available for this
   architecture: removing the last tokens of a sequence makes the server re-process the
   prompt or fall back to a checkpoint.
-- The sparse gather path is CUDA only (Turing and newer, head size 256). On other backends a
-  QSA layer walks the whole KV with a mask, so generation slows down as the context fills
+- The sparse gather path exists on CUDA (Turing and newer, head sizes 256, 512 and 576) and on
+  Vulkan. On other backends a QSA layer walks the whole KV with a mask, so generation slows down as the context fills
   (about 19 to 17 tokens/s between a short and a 20k-token context, measured before the
   sparse path).

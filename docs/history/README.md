@@ -6,4 +6,4 @@ and the NCCL-based tensor parallel plan no longer exist); current documentation 
 - [Public timeline](public-timeline.md): when features and measurements first appeared in the public repository.
 - [Delta from upstream](DELTA.md): what the fork added, as of 2026-10-11.
 - [TP+TQ design notes](tp-tq-design.md): tensor split and quantized KV cache, as planned and first measured.
-- [Upstream integration log](upstream-integration.md): upstream changes taken into the fork until 2026-06-06.
+- [Upstream integration log](upstream-integration.md): upstream changes taken into the fork until 2026-06-09.
