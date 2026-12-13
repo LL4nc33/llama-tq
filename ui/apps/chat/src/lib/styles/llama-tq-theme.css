@@ -59,9 +59,6 @@
 
 :root {
 	--font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
-	/* the user's messages in light: a soft fill of the accent, the one place the accent fills (in dark the bubble
-	   keeps Llama UI's tint of the primary colour) */
-	--user-bubble-background: oklch(0.913 0.0271 127.8);
 
 	/* the brand's grey steps, warm: what a component takes straight from the scale follows the tone */
 	--neutral-0: oklch(1 0.006 78);
@@ -88,6 +85,10 @@
 	--edge-focus: var(--neutral-400);
 	--edge-ambient: var(--neutral-100);
 	--edge-raised: var(--neutral-200);
+
+	/* the user's messages in light: a soft fill of the accent, the one place the accent fills (dark keeps Llama UI's
+	   own tint of the primary colour) */
+	--user-bubble-background: oklch(0.913 0.0271 127.8);
 
 	/* the website's light palette */
 	--surface-page: oklch(0.954 0.0136 78.3);
@@ -248,12 +249,12 @@ body {
 	.chat-form-surface:not([class~='[--glass-edge-focus:transparent]']) {
 		--glass-edge-focus: color-mix(in oklch, var(--action-primary) 55%, transparent);
 	}
-	.chat-form-surface:focus-within {
+	.chat-form-surface:not([class~='[--glass-edge-focus:transparent]']):focus-within {
 		--glass-shadow:
 			0 0 0 4px color-mix(in oklch, var(--action-primary) 12%, transparent),
 			0 12px 32px -10px rgb(0 0 0 / 0.16);
 	}
-	.dark .chat-form-surface:focus-within {
+	.dark .chat-form-surface:not([class~='[--glass-edge-focus:transparent]']):focus-within {
 		--glass-shadow:
 			0 0 0 4px color-mix(in oklch, var(--action-primary) 16%, transparent),
 			0 14px 36px -10px rgb(0 0 0 / 0.5);
@@ -265,13 +266,46 @@ body {
 	font-weight: 600;
 }
 
-/* light grouped lists as on a phone: the sheet a shade darker than the page, its groups lighter cards on it */
+/* light grouped lists as on a phone: the settings dialog a shade darker than the page, its groups lighter cards on
+   it (other dialogs keep their solid raised fill) */
 :root:not(.dark) {
-	--float-panel-background-modal: oklch(0.94 0.0165 79.4);
 	--inset-group-background: oklch(0.989 0.0057 84.6);
 }
+:root:not(.dark) [data-slot='dialog-content']:has(.inset-list) {
+	--float-panel-background-modal: oklch(0.94 0.0165 79.4);
+}
 
-/* an off switch in light keeps a visible track on a light card */
-:root:not(.dark) [data-slot='switch'][data-state='unchecked'] {
-	background-color: oklch(0.85 0.0307 78.8);
+/* an off switch keeps a visible track on a card: the track and its drag both read --surface-muted */
+:root:not(.dark) [data-slot='switch'] {
+	--surface-muted: oklch(0.85 0.0307 78.8);
+}
+
+/* group titles over grouped rows: small capitals, as in a phone's settings */
+.inset-list-title {
+	font-size: var(--text-caption);
+	font-weight: 500;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+/* tooltips as an inverse material (text colour as fill), not a green key */
+[data-slot='tooltip-content'] {
+	--action-primary: var(--fg-default);
+	--fg-on-action: var(--surface-page);
+}
+
+/* a table header is a quiet caption row over the values */
+.markdown-content table th {
+	font-size: var(--text-caption);
+	font-weight: 500;
+	letter-spacing: 0.02em;
+	color: var(--fg-muted);
+}
+
+/* dark: the settings dialog is lifted off the page, and an off switch keeps a visible track */
+.dark [data-slot='dialog-content']:has(.inset-list) {
+	--float-panel-background-modal: color-mix(in oklch, var(--surface-raised) 94%, transparent);
+}
+.dark [data-slot='switch'] {
+	--surface-muted: color-mix(in oklch, var(--fg-default) 18%, transparent);
 }

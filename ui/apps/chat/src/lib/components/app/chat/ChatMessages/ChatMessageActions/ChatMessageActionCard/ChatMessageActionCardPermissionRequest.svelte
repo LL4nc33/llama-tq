@@ -39,7 +39,8 @@
 	{#snippet actions()}
 		<DropdownMenu.Root>
 			<ButtonGroup.Root>
-				<Button onclick={() => onDecision(ToolPermissionDecision.ONCE)} size="sm" variant="outline">
+				<!-- allowing is the answer the card asks for, so it is the filled key; deny is the quiet one -->
+				<Button onclick={() => onDecision(ToolPermissionDecision.ONCE)} size="sm">
 					Allow once
 				</Button>
 
@@ -48,7 +49,7 @@
 				<DropdownMenu.Trigger
 					aria-label="More allow options"
 					class={cn(
-						buttonVariants({ size: 'sm', variant: 'outline' }),
+						buttonVariants({ size: 'sm' }),
 						'inline-flex cursor-pointer items-center !px-2'
 					)}
 				>
@@ -81,7 +82,12 @@
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
 
-		<Button onclick={() => onDecision(ToolPermissionDecision.DENY)} size="sm" variant="destructive">
+		<Button
+			class="text-destructive"
+			onclick={() => onDecision(ToolPermissionDecision.DENY)}
+			size="sm"
+			variant="secondary"
+		>
 			Deny
 		</Button>
 	{/snippet}
