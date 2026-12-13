@@ -35,10 +35,12 @@ export const THEME_COLORS = {
 	}
 } as const;
 
+// The brand icon is the same in both themes, so dark points at the light files: a browser keeps favicons in its own
+// cache by URL, and switching to another URL after load would bring back whatever icon it last saw there
 export const FAVICON_PATHS = {
-	ICO_DARK: 'favicon-dark.ico',
+	ICO_DARK: 'favicon.ico',
 	ICO_LIGHT: 'favicon.ico',
-	SVG_DARK: 'favicon-dark.svg',
+	SVG_DARK: 'favicon.svg',
 	SVG_LIGHT: 'favicon.svg'
 } as const;
 

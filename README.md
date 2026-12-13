@@ -99,6 +99,7 @@ More models: [benchmarks](docs/benchmarks/README.md#against-upstream-two-gpus).
   slower than `q8_0` at 4k context ([numbers](docs/turboquant.md); the `ktq*_1` / `vtq*_1` types are as fast as
   `q8_0`), other backends (Metal, ROCm, SYCL) use the upstream KV types. On an RTX 2060 the Vulkan build decodes 7 %
   (Qwen3-4B) to 18 % (Qwen4-35B-A3B) slower than CUDA, on two RTX 2060 25 % (Qwen4-35B-A3B, `-sm layer`).
+- The web UI's own look (colours, type, motion, settings layout on top of upstream's Llama Chat) is experimental.
 - GGUFs with the architecture `bienenelfe1` (Kolibri-1 under the name upstream llama.cpp gives it since 2026-12-10) do
   not load yet; GGUFs with `kolibri1` do.
 - Long prompts prefill slower than current upstream on Qwen4-35B-A3B (27k tokens on two RTX 2060: 1024-1237 against

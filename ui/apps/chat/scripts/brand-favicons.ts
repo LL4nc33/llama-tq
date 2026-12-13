@@ -1,4 +1,3 @@
-import { FAVICON_PATHS } from '../src/lib/constants/pwa.constants';
 import { chmodSync, copyFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,10 +7,10 @@ const DEFAULT_OUT_DIR = resolve(HERE, '..', 'static');
 /** The llama-tq pixel face, the favicon in light and dark mode alike: it brings its own colours. */
 const PIXEL_FACE = resolve(HERE, '..', 'src', 'lib', 'assets', 'brand', 'pixel-face.svg');
 
-/** The web favicons of the UI, keyed by the file they become. */
+/** The web favicons of the UI, keyed by the file they become: the PWA asset generator reads both. */
 export const BRAND_FAVICONS = {
-	[FAVICON_PATHS.SVG_DARK]: PIXEL_FACE,
-	[FAVICON_PATHS.SVG_LIGHT]: PIXEL_FACE
+	'favicon-dark.svg': PIXEL_FACE,
+	'favicon.svg': PIXEL_FACE
 } as const;
 
 /**

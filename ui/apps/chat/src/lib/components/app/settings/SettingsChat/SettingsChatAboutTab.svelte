@@ -35,6 +35,11 @@
 			this chat app come from upstream llama.cpp.
 		</p>
 
+		<p class="text-muted-foreground">
+			The look of this app (colours, type, motion, settings layout) is llama-tq's own and
+			experimental: feedback is welcome in the issues.
+		</p>
+
 		{#if serverStore.props}
 			<p class="text-muted-foreground">
 				Version: <code>{release || 'development build'}</code>{#if build}

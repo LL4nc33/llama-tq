@@ -225,3 +225,29 @@ body {
 		animation: none;
 	}
 }
+
+/* status cards (a tool asks for permission, a turn asks to continue): raised like a card of the page, the icon on a
+   tile tinted in the warning colour */
+.lt-action-card {
+	border-radius: 1.25rem;
+	background: var(--surface-raised);
+	box-shadow: var(--elevation-surface);
+	animation: lt-arrive 0.45s var(--ease-sheet) both;
+}
+.lt-action-card-icon {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 2.25rem;
+	height: 2.25rem;
+	border-radius: 0.75rem;
+	color: var(--fill-warning);
+	background: color-mix(in oklch, var(--fill-warning) 15%, transparent);
+}
+
+/* on a phone the reading statistics under the user's own messages give way to the conversation */
+@media (max-width: 767px) {
+	.chat-message-user > .info {
+		display: none;
+	}
+}
