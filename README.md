@@ -20,7 +20,12 @@ Run and fine-tune models with long contexts on consumer GPUs. An accurate quanti
 
 ## Install
 
-Download a Linux build from the [releases page](https://github.com/LL4nc33/llama-tq/releases), or use Docker (CPU):
+Download a Linux build from the [releases page](https://github.com/LL4nc33/llama-tq/releases), or use Docker (CPU).
+The recording below unpacks the CPU archive of v2026.12.12, starts the server with a TurboQuant KV cache (Qwen3.5-0.8B
+Q8_0, 8192 cells: 27.75 MiB of K and V) and asks one question (Ryzen 7 4800H laptop, 2026-12-13):
+
+![Terminal: unpack the release archive, start llama-server with -ctk ktq4 -ctv vtq4, one answer from curl](docs/images/term-install.svg)
+
 
 ```sh
 docker pull ghcr.io/ll4nc33/llama-tq:server
@@ -124,5 +129,10 @@ powershell -ExecutionPolicy Bypass -File scripts\bench-report.ps1 -BinDir build\
 
 It downloads two small models once (3.3 GB) and takes a few minutes. Post its output as a
 [benchmark report](https://github.com/LL4nc33/llama-tq/issues/new?template=benchmark-report.yml).
+
+A run with the small model only (`--small-only`), CPU archive of v2026.12.12 on a Ryzen 7 4800H laptop, 2026-12-13:
+78.0 t/s prompt (pp512) and 17.0 t/s generation (tg128) with Qwen3.5-0.8B Q8_0.
+
+![Terminal: bench-report.sh --small-only prints the system and the llama-bench results as a Markdown report](docs/images/term-bench-report.svg)
 
 Built on [llama.cpp](https://github.com/ggml-org/llama.cpp). MIT license.
