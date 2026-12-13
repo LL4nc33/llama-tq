@@ -134,7 +134,8 @@ This endpoint is intended to be used internally by the Web UI and subject to cha
 Get a list of tools, each tool has these fields:
 - `tool` (string): the ID name of the tool, to be used in POST call. Example: `read_file`
 - `display_name` (string): the name to be displayed on UI. Example: `Read file`
-- `type` (string): always be `"builtin"` for now
+- `type` (string): `"server"` for the built-in tools, `"mcp"` for tools provided by MCP servers
+- `uses_cwd` (boolean): whether the tool uses the working directory sent in the `x-tool-cwd` header
 - `permissions` (object): a mapping string --> boolean that indicates the permission required by this tool. This is useful for the UI to ask the user before calling the tool. For now, the only permission supported is `"write"`
 - `definition` (object): the OAI-compat definition of this tool
 
@@ -219,8 +220,11 @@ llama-tq never downloads a prebuilt UI (`LLAMA_USE_PREBUILT_UI` is off).
 
 ### Server endpoints the UI uses
 
-- `/v1/stream`, `/v1/streams/lookup`: a chat completion sent with an `X-Conversation-Id` header keeps generating when the
+- `/v1/stream` (GET, DELETE), `/v1/streams/lookup`: a chat completion sent with an `X-Conversation-Id` header keeps generating when the
   connection drops; the UI reattaches and replays the buffered events (`server-stream.cpp`).
 - `/models/sse`: the model's state (`loading`, `loaded`, `sleeping`, `unloaded`) for a single-model server, also while
   the model loads.
 - `/tools`: answers 403 when the built-in tools are off, which the UI reads as a plain chat.
+- `/tools/tasks` (POST moves a running command to the background, DELETE stops one), `/tools/tasks/events`,
+  `/tools/tasks/output`: background tasks of the shell tool and their output.
+- `/cors-proxy`: fetches icons and favicons for the UI, only with `--webui-mcp-proxy`.

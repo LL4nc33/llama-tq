@@ -371,12 +371,13 @@ for the same layout), so the entries are the steadier measure.
 - **Vulkan:** 1.23 to 1.8 times slower than CUDA on an RTX 2060 (Qwen3.5-0.8B, LoRA, 512 tokens per step: 0.51 s against
   0.41 s; Granite-4.0-H-350M 182 against 100 s for the whole run; 5 times before 2026-12-11, when the Gated DeltaNet backward used one workgroup per head, the input
   gradients of the matrix products, against the quantized weights, ran in a kernel with one value per thread and the
-  flash attention backward took one query row per subgroup). Both
-  multiply those gradients on the tensor cores in scaled f16 now. Until 2026-12-09 the matrix products
+  flash attention backward took one query row per subgroup). Vulkan and CUDA both
+  multiply the input gradients on the tensor cores in scaled f16 now; the flash attention backward uses f32 matrix
+  products over blocks of query rows. Until 2026-12-09 the matrix products
   of f32 tensors (LoRA matrices, gradients) used half-precision activations; on a MoE model this tipped close expert
   choices of the router. Granite-3.1-1B-A400M (MoE) trains to the end with Vulkan since then, with the results of
   CUDA ([more tasks](#more-tasks)); the Gated DeltaNet
-  backward runs on the GPU for every head size of 16 to 128 since 2026-12-11. Before 2026-12-09
+  backward runs on the GPU for head sizes 16, 32, 64 and 128 (on devices with subgroup arithmetic) since 2026-12-11. Before 2026-12-09
   Vulkan training also gave the positions without a label (the prompt) a gradient, which made its updates many times
   too large ([changelog](../CHANGELOG.md)).
 

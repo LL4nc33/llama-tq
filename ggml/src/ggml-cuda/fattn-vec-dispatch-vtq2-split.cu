@@ -6,8 +6,6 @@
 // kernel. This eliminates the per-sample V-dequant that caused the
 // 15× TG regression on Qwen3.5-35B-A3B (d=256).
 //
-// Phase 3B2 — primary Pfad aus
-//
 // Reuses `ggml_get_to_fp16_nc_cuda` (convert.cu:1035) for bulk dequant.
 // No new dequantize kernel needed.
 

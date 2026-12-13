@@ -134,8 +134,8 @@ that are not in the training data, partly asked in phrasings never trained ([fin
   `test-backend-ops`, also with quantized experts).
 - [x] The flash attention backward runs on the GPU (compared with the CPU in `test-backend-ops`: GQA, masks, ALiBi,
   softcap, sinks, F16 K/V); training keeps flash attention on.
-- [x] The Gated DeltaNet backward runs on the GPU for every head size of 16 to 128, also for heads smaller than the
-  subgroup (adds within clusters; compared with the CPU in `test-backend-ops`, 2026-12-11).
+- [x] The Gated DeltaNet backward runs on the GPU for head sizes 16, 32, 64 and 128 (devices with subgroup arithmetic),
+  also for heads smaller than the subgroup (adds within clusters; compared with the CPU in `test-backend-ops`, 2026-12-11).
 - [x] A complete run reaches the target: Qwen3.5-0.8B on the appointment task, 100 % exact match on held-out examples, the validation loss
   of the CUDA run ([finetune.md](finetune.md)).
 - [x] A MoE model trained to the end: Granite-3.1-1B-A400M (32 experts, LoRA on attention and experts) reaches 100 %

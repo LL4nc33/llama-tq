@@ -87,7 +87,7 @@ averaged (RTX 5090: one round). Decode at empty / 32k context in t/s:
 | `ktq3` / `vtq3` | 3.6 | 88 / 54 | 139 / 97 | 164 / 122 |
 | `ktq2` / `vtq2` | 2.6 | 86 / 55 | 138 / 98 | 166 / 120 |
 
-At 32k context the codebook pairs and `q4_0` decode 16-46 % faster than f16 (`q8_0` 17-23 %); the trellis pairs
+At 32k context the codebook pairs and `q4_0` decode 16-47 % faster than f16 (`q8_0` 17-23 %); the trellis pairs
 (encoder per token) stay 35-45 % below the codebook pairs and below f16 (RTX 2060: 31-34 %). Verify batches of 16 queries at 32k
 (speculative decoding): `ktq3` / `vtq3` 706 / 1151 / 1413 t/s, `ktq4_1` / `vtq4_1` 574 / 979 / 1290, `q8_0` / `q8_0` 463 /
 741 / 992 (A40 / 4090 / 5090). In the same run `test-backend-ops` passed every TurboQuant `SET_ROWS`, `GET_ROWS` and
@@ -219,7 +219,7 @@ Each cell: KL divergence · decode on an empty cache / at 32k context in t/s.
 
 - `ktq4` / `vtq4` is more accurate than `q4_0` on all three models at about the same size (4.6 against 4.5 bpw): a
   fifth of its divergence on Qwen3-4B, a little over half on Qwen3.8-27B, 9 % less on Gemma 4. It decodes slower: the
-  trellis cache is read more slowly, at 32k 36-40 % below `q4_0`.
+  trellis cache is read more slowly, at 32k 38-40 % below `q4_0`.
 - `ktq4_1` / `vtq4_1` decodes like `q4_0` and is more accurate on Qwen3-4B and Qwen3.8-27B, equal on Gemma 4, at 5.0
   bpw.
 - `ktq3` / `vtq3` (3.6 bpw) matches `ktq4_1` / `vtq4_1` on Qwen3-4B only; on Gemma 4 and Qwen3.8-27B it is less
@@ -365,8 +365,9 @@ build of a round is 2-3 % faster.
 Decode with a quantized KV cache at long context is where the fork is furthest ahead (its flash attention decode
 kernels read `q8_0` and the TurboQuant types directly): 1.05-2.2 times upstream at 32k (1.05 on Gemma 4). The hybrid models (Qwen3.6,
 Qwen3.8) also decode faster on an empty cache (+3-7 %, recurrent states updated in place, matrix-vector kernels chosen
-by shape) and Qwen3.8-27B prefills 16 % faster. Every other cell is within 2 % of upstream (Gemma 4 prefill at 32k
--0.7 %, gpt-oss f16 decode at 32k -1 %, Qwen3-4B prefill +2 %; run-to-run spread on these GPUs is about 1 %).
+by shape) and Qwen3.8-27B prefills 15 % faster (+3.5 % at 32k); Qwen3.6-35B-A3B decodes 6 % faster at 32k with an f16
+cache, Qwen3.8-27B 3 %. Every other cell is within 2 % of upstream (Gemma 4 prefill at 32k -0.7 %, gpt-oss f16 decode
+at 32k -1 %, Qwen3-4B prefill +2 %; run-to-run spread on these GPUs is about 1 %).
 
 The fork's TurboQuant rows at 32k (same settings and run, one run per cell):
 
@@ -486,7 +487,7 @@ upstream `-sm layer`, llama-tq `-sm tensor`, Strata with MTP):
 What this shows:
 
 - Decoding: llama-tq with `-sm tensor` and Strata are equally fast (within 2 %, either ahead depending on the
-  prompt), both 20-27 % ahead of upstream. With MTP on code both reach about 98-107 t/s against upstream's 84-85.
+  prompt), both 20-29 % ahead of upstream. With MTP on code both reach about 98-107 t/s against upstream's 84-85.
 - MTP pays only where the draft is accepted often: on code all three engines gain 36-44 %; on German prose 35-50 %
   of the drafts are accepted and decoding gets slower with MTP (upstream and llama-tq in every case, Strata on the
   empty context; after 7k tokens Strata gains 5 %). Prefill drops with MTP because the draft layer runs over the prompt
