@@ -37,7 +37,8 @@ layout(binding = 6) readonly buffer Dg    { float     data_d[];     };
 layout(binding = 7)          buffer Dst   { float     data_dst[];   };
 layout(binding = 8)          buffer Scr   { float     data_scr[];   }; // L, D and the dSinks share of every query row
 
-const float NEG_INF = uintBitsToFloat(0xFF800000u);
+// a macro, not a global const: older glslang does not take a function call as a global initializer
+#define NEG_INF uintBitsToFloat(0xFF800000u)
 
 bool has_mask()  { return ((p.mne >> 28) & 1u) != 0; }
 bool has_sinks() { return ((p.mne >> 29) & 1u) != 0; }

@@ -26,7 +26,8 @@ layout (binding = 2) readonly buffer O     { float     data_o[];     };
 layout (binding = 3) readonly buffer Dg    { float     data_d[];     };
 layout (binding = 4)          buffer Scr   { float     data_scr[];   };
 
-const float NEG_INF = uintBitsToFloat(0xFF800000u);
+// a macro, not a global const: older glslang does not take a function call as a global initializer
+#define NEG_INF uintBitsToFloat(0xFF800000u)
 
 bool has_mask()  { return ((p.mne >> 28) & 1u) != 0; }
 bool has_sinks() { return ((p.mne >> 29) & 1u) != 0; }
