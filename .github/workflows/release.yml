@@ -203,7 +203,8 @@ jobs:
     # mangles dev package names — building in the container sidesteps both.
     # One archive per GPU generation, each with native code for it (a single fat binary with all architectures
     # would take several times as long as one runner job may run): Turing also carries PTX, so it JIT-runs on
-    # anything newer; Ampere covers sm_80 (A100) and sm_86 (RTX 30). Blackwell builds with CUDA 12.9: until the CUDA
+    # anything newer; Ampere has one archive each for sm_80 (A100) and sm_86 (RTX 30): two architectures in one job
+    # took close to the six-hour job limit. Blackwell builds with CUDA 12.9: until the CUDA
     # code stopped using relocatable device code, the CUDA 12.8 nvlink failed the device link for sm_120a; 12.9 links and
     # the archive runs on an RTX 5060 Ti. No PTX for sm_120a: arch-specific PTX does not run on other GPUs.
     container: nvidia/cuda:${{ matrix.gpu.image }}-devel-ubuntu24.04
@@ -213,7 +214,8 @@ jobs:
       matrix:
         gpu:
           - { name: sm75,  archs: "75-real;75-virtual", cuda: "12.8", image: "12.8.1" }
-          - { name: sm86,  archs: "80-real;86-real",    cuda: "12.8", image: "12.8.1" }
+          - { name: sm80,  archs: "80-real",            cuda: "12.8", image: "12.8.1" }
+          - { name: sm86,  archs: "86-real",            cuda: "12.8", image: "12.8.1" }
           - { name: sm89,  archs: "89-real",            cuda: "12.8", image: "12.8.1" }
           - { name: sm120, archs: "120a-real",          cuda: "12.9", image: "12.9.1" }
 
@@ -354,7 +356,7 @@ jobs:
             **Linux (x86-64):**
             - [Ubuntu x64 (CPU)](https://github.com/LL4nc33/llama-tq/releases/download/${{ steps.tag.outputs.name }}/llama-${{ steps.tag.outputs.name }}-bin-ubuntu-x64.tar.gz)
             - [Ubuntu x64 (Vulkan)](https://github.com/LL4nc33/llama-tq/releases/download/${{ steps.tag.outputs.name }}/llama-${{ steps.tag.outputs.name }}-bin-ubuntu-vulkan-x64.tar.gz)
-            - Ubuntu x64, CUDA: [Turing, RTX 20 / T4 (+ PTX for newer GPUs)](https://github.com/LL4nc33/llama-tq/releases/download/${{ steps.tag.outputs.name }}/llama-${{ steps.tag.outputs.name }}-bin-ubuntu-cuda-12.8-sm75-x64.tar.gz) · [Ampere, RTX 30 / A100](https://github.com/LL4nc33/llama-tq/releases/download/${{ steps.tag.outputs.name }}/llama-${{ steps.tag.outputs.name }}-bin-ubuntu-cuda-12.8-sm86-x64.tar.gz) · [Ada, RTX 40 / L4](https://github.com/LL4nc33/llama-tq/releases/download/${{ steps.tag.outputs.name }}/llama-${{ steps.tag.outputs.name }}-bin-ubuntu-cuda-12.8-sm89-x64.tar.gz) · [Blackwell, RTX 50 / RTX PRO 6000 (CUDA 12.9)](https://github.com/LL4nc33/llama-tq/releases/download/${{ steps.tag.outputs.name }}/llama-${{ steps.tag.outputs.name }}-bin-ubuntu-cuda-12.9-sm120-x64.tar.gz)
+            - Ubuntu x64, CUDA: [Turing, RTX 20 / T4 (+ PTX for newer GPUs)](https://github.com/LL4nc33/llama-tq/releases/download/${{ steps.tag.outputs.name }}/llama-${{ steps.tag.outputs.name }}-bin-ubuntu-cuda-12.8-sm75-x64.tar.gz) · [Ampere, A100](https://github.com/LL4nc33/llama-tq/releases/download/${{ steps.tag.outputs.name }}/llama-${{ steps.tag.outputs.name }}-bin-ubuntu-cuda-12.8-sm80-x64.tar.gz) · [Ampere, RTX 30](https://github.com/LL4nc33/llama-tq/releases/download/${{ steps.tag.outputs.name }}/llama-${{ steps.tag.outputs.name }}-bin-ubuntu-cuda-12.8-sm86-x64.tar.gz) · [Ada, RTX 40 / L4](https://github.com/LL4nc33/llama-tq/releases/download/${{ steps.tag.outputs.name }}/llama-${{ steps.tag.outputs.name }}-bin-ubuntu-cuda-12.8-sm89-x64.tar.gz) · [Blackwell, RTX 50 / RTX PRO 6000 (CUDA 12.9)](https://github.com/LL4nc33/llama-tq/releases/download/${{ steps.tag.outputs.name }}/llama-${{ steps.tag.outputs.name }}-bin-ubuntu-cuda-12.9-sm120-x64.tar.gz)
 
             **Linux (arm64):**
             - [Ubuntu arm64 (CPU)](https://github.com/LL4nc33/llama-tq/releases/download/${{ steps.tag.outputs.name }}/llama-${{ steps.tag.outputs.name }}-bin-ubuntu-arm64.tar.gz)
