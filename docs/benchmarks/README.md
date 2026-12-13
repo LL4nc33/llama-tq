@@ -99,8 +99,8 @@ Reproduce: [scripts/eval](../../scripts/eval/README.md#release-check-on-newer-gp
 
 ### DGX Spark
 
-A rented DGX Spark (GB10, arm64 CPU with 10 Cortex-X925 and 10 Cortex-A725 cores, CUDA 13.0), built from source for
-`121a-real` on 2026-12-13. `test-backend-ops` against the CPU passed every case of `FLASH_ATTN_EXT` (6138), `SET_ROWS`
+A DGX Spark rented as a cloud GPU, like the RTX 5090 and RTX PRO 6000 (GB10, arm64 CPU with 10 Cortex-X925 and 10
+Cortex-A725 cores, CUDA 13.0), built from source for `121a-real` on 2026-12-13. `test-backend-ops` against the CPU passed every case of `FLASH_ATTN_EXT` (6138), `SET_ROWS`
 (177), `GET_ROWS` (103), `CPY` (157), `MUL_MAT` (1338), `MUL_MAT_ID` (731) and the flash-attention backward (22233).
 The LoRA run of the appointment task (Qwen3.5-0.8B Q8_0, two epochs, 125 s) reaches 100 % exact match. The output of
 `scripts/bench-report.sh`, in t/s:
@@ -117,6 +117,14 @@ The LoRA run of the appointment task (Qwen3.5-0.8B Q8_0, two epochs, 125 s) reac
 | CPU | Qwen3.5-0.8B Q8_0 | tg128 | f16/f16 | 72.8 |
 | CPU | Qwen3-4B Q4_K_M | pp512 | f16/f16 | 91.2 |
 | CPU | Qwen3-4B Q4_K_M | tg128 | f16/f16 | 27.6 |
+
+The release has no archive for the DGX Spark. Build it yourself with CUDA 13:
+
+```sh
+cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=121a-real
+```
+
+An arm64 CUDA archive may come with a later release.
 
 ## Trellis and codebook types, two GPUs
 
