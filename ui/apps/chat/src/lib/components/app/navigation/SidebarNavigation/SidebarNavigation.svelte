@@ -674,12 +674,8 @@
 								'size-6'}
 						onclick={!uiStore.isSidebarExpanded || isLogoToggle ? toggleExpandedMode : undefined}
 						size="lg"
-						tooltip={!uiStore.isSidebarExpanded
-							? 'Open Sidebar'
-							: isLogoToggle
-								? 'Close Sidebar'
-								: undefined}
-						tooltipSide={uiStore.isSidebarExpanded ? TooltipSide.BOTTOM : TooltipSide.RIGHT}
+						tooltip={!uiStore.isSidebarExpanded ? 'Open Sidebar' : undefined}
+						tooltipSide={TooltipSide.RIGHT}
 					/>
 				</div>
 

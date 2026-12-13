@@ -263,7 +263,7 @@ body:has([data-chat-form-lifted]) {
 	}
 	.dark .chat-form-surface:not([class~='[--glass-edge-focus:transparent]']):focus-within {
 		--glass-shadow:
-			0 0 0 4px color-mix(in oklch, var(--action-primary) 16%, transparent),
+			0 0 0 3px color-mix(in oklch, var(--action-primary) 24%, transparent),
 			0 14px 36px -10px rgb(0 0 0 / 0.5);
 	}
 }
@@ -334,14 +334,11 @@ body:has([data-chat-form-lifted]) {
 .lt-settings-card > .lt-settings-rows > * {
 	padding: 0.875rem 1rem;
 }
-.lt-settings-card > * + *,
+.lt-settings-card:has(> .lt-settings-row, > .lt-settings-rows) > * + *,
 .lt-settings-card > .lt-settings-rows > * + * {
 	border-top: 1px solid color-mix(in oklab, var(--line-default) 60%, transparent);
 }
-.lt-settings-card:not(:has(> .lt-settings-row, > .lt-settings-rows)) > * + * {
-	border-top: 0;
-}
-/* a field that belongs to a switch above it in the same card keeps an indent */
+/* a field that depends on another keeps an indent when a row it can belong to is above it in the same card */
 .lt-settings-card .lt-settings-row:not(.pl-6) ~ .lt-settings-row.pl-6 {
 	padding-left: 2.5rem;
 }
@@ -365,19 +362,25 @@ body:has([data-chat-form-lifted]) {
 	--fill-info: var(--action-primary);
 }
 
-/* search fields are filled bars, as on a phone, not outlined boxes */
-input[type='search'][data-slot='input'] {
+/* search fields are filled bars, as on a phone, not outlined boxes (a caller's glass field keeps its look) */
+input[type='search'][data-slot='input']:not([class*='surface-glass']) {
 	border-color: transparent;
 	border-radius: 0.75rem;
 	background-color: var(--surface-muted);
+}
+input[type='search'][data-slot='input']:not([class*='surface-glass']):not(:focus-visible) {
 	box-shadow: none;
 }
-input[type='search'][data-slot='input']:focus-visible {
+input[type='search'][data-slot='input']:not([class*='surface-glass']):focus-visible {
 	border-color: var(--line-focus);
+}
+/* in the light settings dialog the bar takes the cards' tone, the muted one would vanish on its fill */
+:root:not(.dark) .lt-settings-dialog input[type='search'][data-slot='input'] {
+	background-color: var(--inset-group-background);
 }
 
 /* a code block's language is a quiet label, not the loudest word of the reply */
-.markdown-content .code-block-wrapper .code-block-header .code-language {
+.markdown-content .code-block-header .code-language.code-language {
 	color: var(--fg-muted);
 	letter-spacing: 0.02em;
 	text-transform: none;
@@ -408,21 +411,32 @@ input[type='search'][data-slot='input']:focus-visible {
 	color: var(--fg-default);
 	box-shadow: var(--elevation-control);
 }
+/* in dark the raised fill is darker than the track, so the chosen key takes the lighter emphasis step */
+.dark .lt-settings-card [data-slot='toggle-group-item'][data-state='on'] {
+	background: var(--surface-emphasis);
+}
+.lt-settings-card [data-slot='toggle-group-item'][data-state='off']:hover {
+	color: var(--fg-default);
+}
+/* the track clips, so the focus ring is drawn inside the key */
+.lt-settings-card [data-slot='toggle-group-item']:focus-visible {
+	box-shadow: inset 0 0 0 2px var(--line-focus);
+}
 
-/* reasoning and tool steps read as disclosure rows: a quiet fill under the pointer (the divider style is left out) */
-.group\/collapsible > [data-slot='collapsible-trigger']:not(:has(> [aria-hidden='true'])) {
+/* reasoning and tool steps read as disclosure rows: a quiet fill under the pointer */
+.lt-disclosure-row {
 	margin-inline: -0.5rem;
 	padding-inline: 0.5rem;
 	border-radius: 0.625rem;
 	transition: background-color 0.15s;
 }
 @media (hover: hover) {
-	.group\/collapsible > [data-slot='collapsible-trigger']:not(:has(> [aria-hidden='true'])):hover {
+	.lt-disclosure-row:hover {
 		background: var(--action-quiet-hover);
 	}
 }
 
-/* the actions under a message: round keys with a quiet fill on hover, a step back until the message is pointed at */
+/* the actions under a message: round keys with a quiet fill on hover */
 .lt-message-actions [data-slot='button'] {
 	border-radius: 9999px;
 }
@@ -430,31 +444,42 @@ input[type='search'][data-slot='input']:focus-visible {
 	.lt-message-actions [data-slot='button']:hover {
 		background: var(--action-quiet-hover);
 	}
-	.lt-message-actions {
-		opacity: 0.55;
-	}
-	:is(.chat-message-user, .chat-message-assistant):hover .lt-message-actions,
-	.lt-message-actions:focus-within {
-		opacity: 1;
-	}
 }
 
-/* a whole number sits at the end of its row, as in a phone's settings, not in a field across the card */
+/* a whole number sits at the end of its row, as in a phone's settings, not in a field across the card (two number
+   settings are text fields, so they are named by id) */
 @media (width >= 48rem) {
-	.lt-settings-row:has(> .relative > [data-slot='input'][type='number']) {
+	.lt-settings-row:has(
+		> .relative > :is([data-slot='input'][type='number'], #pasteLongTextToFileLen, #maxImageMPixels)
+	) {
 		display: grid;
 		grid-template-columns: 1fr 8rem;
 		align-items: center;
 		column-gap: 1.5rem;
 		row-gap: 0.25rem;
 	}
-	.lt-settings-row:has(> .relative > [data-slot='input'][type='number']) > * {
+	.lt-settings-row:has(
+			> .relative
+				> :is([data-slot='input'][type='number'], #pasteLongTextToFileLen, #maxImageMPixels)
+		)
+		> * {
 		margin-block: 0;
 	}
-	.lt-settings-row:has(> .relative > [data-slot='input'][type='number']) > p {
+	.lt-settings-row:has(
+			> .relative
+				> :is([data-slot='input'][type='number'], #pasteLongTextToFileLen, #maxImageMPixels)
+		)
+		> p {
 		grid-column: 1 / -1;
 	}
-	.lt-settings-row [data-slot='input'][type='number'] {
+	.lt-settings-row
+		:is([data-slot='input'][type='number'], #pasteLongTextToFileLen, #maxImageMPixels) {
 		text-align: end;
 	}
+}
+
+/* the model chip under a reply is a pill like the badge inside it and the model picker of the chat form */
+.chat-message-assistant .info button.rounded-sm:not(.bg-transparent) {
+	padding-inline: 0.5rem 0.25rem;
+	border-radius: 9999px;
 }

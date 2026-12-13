@@ -173,7 +173,7 @@
 	{:else}
 		<Collapsible.Trigger
 			class={cn(
-				'flex w-full cursor-pointer items-start justify-between gap-2 text-left',
+				'lt-disclosure-row flex w-full cursor-pointer items-start justify-between gap-2 text-left',
 				'py-1.5 pr-1'
 			)}
 		>
