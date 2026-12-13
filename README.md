@@ -1,7 +1,8 @@
 # llama-tq
 
-A llama.cpp fork with a quantized KV cache (TurboQuant), LoRA training on quantized models and tensor split without
-P2P. Runs on CUDA, Vulkan and the CPU.
+<div align="center">
+
+<b>llama.cpp fork for consumer GPUs. CUDA, Vulkan and CPU.</b>
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/LL4nc33/llama-tq?color=brightgreen)](https://github.com/LL4nc33/llama-tq/releases)
@@ -9,27 +10,56 @@ P2P. Runs on CUDA, Vulkan and the CPU.
 
 ![The web UI of llama-server](docs/images/llama-tq-ui.png)
 
+</div>
+
+## Features
+
+- [TurboQuant KV cache](docs/turboquant.md) from 2.6 to 6.5 bits per value
+- [LoRA training](docs/finetune.md) directly on quantized GGUFs, MoE included
+- [Tensor split](docs/tensor-split.md) across two GPUs without P2P
+- [MTP speculative decoding](docs/speculative.md) for Qwen3.5 to 3.8 and Gemma 4
+- [Qwen4-35B-A3B](docs/models.md#qwen4-35b-a3b-qwen4exp) with up to 512k context on one 12 GB GPU
+- Web UI based on upstream's Llama Chat
+
 ## Install
 
-Linux builds are on the [releases page](https://github.com/LL4nc33/llama-tq/releases). Docker (CPU):
-`ghcr.io/ll4nc33/llama-tq:server`. To build it yourself:
+Download a Linux build from the [releases page](https://github.com/LL4nc33/llama-tq/releases), or use Docker (CPU):
 
 ```sh
-cmake -B build -DGGML_CUDA=ON    # or -DGGML_VULKAN=ON
-cmake --build build -j
+docker pull ghcr.io/ll4nc33/llama-tq:server
 ```
 
-More in the [build guide](docs/build.md).
+Build with CUDA:
+
+```sh
+cmake -B build -DGGML_CUDA=ON && cmake --build build -j
+```
+
+Build with Vulkan:
+
+```sh
+cmake -B build -DGGML_VULKAN=ON && cmake --build build -j
+```
+
+The programs end up in `build/bin/`. Details: [build guide](docs/build.md).
 
 ## Usage
 
-```sh
-# KV cache at 4.6 bits per value
-llama-server -m model.gguf -ngl 99 -fa on -ctk ktq4 -ctv vtq4
+Start a server with the 4.6-bit KV cache:
 
-# train a LoRA on a quantized model, then load it
-llama-finetune -m model.gguf -f train.jsonl -o task.gguf -ngl 99 -c 512 \
-  --lora-train-target 'attn_(q|k|v|output)\.weight'
+```sh
+llama-server -m model.gguf -ngl 99 -fa on -ctk ktq4 -ctv vtq4
+```
+
+Train a LoRA on a quantized model ([data format](docs/finetune.md)):
+
+```sh
+llama-finetune -m model.gguf -f train.jsonl -o task.gguf -ngl 99 -c 512 --lora-train-target 'attn_(q|k|v|output)\.weight'
+```
+
+Load the adapter:
+
+```sh
 llama-server -m model.gguf --lora task.lora.gguf
 ```
 
@@ -46,10 +76,23 @@ Qwen3-4B Q4_K_M, `q8_0` KV cache, decode at 32k context in t/s:
 
 More models and GPUs: [benchmarks](docs/benchmarks/README.md).
 
-## Status
+## Backends
 
-Developed on two RTX 2060 and tested on NVIDIA only. Fine-tuning and the web UI look are experimental. What works on
-which backend: [status](docs/status.md).
+| Backend | State |
+|---|---|
+| CUDA | main backend, tuned on Turing (RTX 20) |
+| Vulkan | TurboQuant types and tensor split, tested on NVIDIA |
+| CPU | TurboQuant types and training |
+| Metal | upstream code, untested |
+
+Every feature with its test: [status](docs/status.md).
+
+## Known issues
+
+- Newer GPUs are less tested than Turing.
+- Vulkan decodes slower than CUDA.
+- Qwen4-35B-A3B prefills long prompts slower than current upstream.
+- Fine-tuning and the web UI look are experimental.
 
 ## Docs
 
@@ -59,8 +102,8 @@ which backend: [status](docs/status.md).
 
 ## Contributing
 
-Benchmark numbers from other GPUs are welcome: run `scripts/bench-report.sh` (Linux) or `scripts/bench-report.ps1`
-(Windows) and post the output as a
+Benchmark numbers from other GPUs are welcome. Run [bench-report.sh](scripts/bench-report.sh) (Linux) or
+[bench-report.ps1](scripts/bench-report.ps1) (Windows) and post the output as a
 [benchmark report](https://github.com/LL4nc33/llama-tq/issues/new?template=benchmark-report.yml).
 
 MIT license, like llama.cpp.
