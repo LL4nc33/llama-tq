@@ -194,6 +194,7 @@ For the chat models write the text first with an f16 cache (`llama-server -m M -
 `wikitext-2-raw/wiki.test.raw`:
 
 ```bash
+M=models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
 PAIRS="f16/f16 q8_0/q8_0 q4_0/q4_0 ktq4_1/vtq4_1 ktq3_1/vtq3_1 ktq4/vtq4 ktq3/vtq3 ktq2/vtq2 q8_0/vtq3 ktq3/vtq2"
 P="build/bin/llama-perplexity -m $M -f text.txt -c 512 -b 512 --chunks 40 -ngl 99 -fa on"
 $P --kl-divergence-base base.kld
@@ -303,9 +304,9 @@ BIN_A=upstream/build/bin BIN_B=build/bin GPUS=0,1 KV="f16/f16 q8_0/q8_0" \
     scripts/eval/bench-abba.sh
 ```
 
-Per model each pair in `KV` runs upstream, fork, fork, upstream; `OUT/summary.md` has the mean of the two runs per
-build (first table: `pp2048` and `pp2048@d32768` with f16, `tg128`, `tg128@d32768` with f16 and `q8_0`) and the
-`KV_B_ONLY` pairs once on the fork (second table).
+Per model each pair in `KV` runs upstream, fork, fork, upstream; `OUT/summary.md` has one table with the mean of the two
+runs per build (`pp2048` and `pp2048@d32768` with f16, `tg128`, `tg128@d32768` with f16 and `q8_0`); the `KV_B_ONLY`
+pairs run once on the fork and fill only its column.
 
 ## Release check on newer GPUs
 

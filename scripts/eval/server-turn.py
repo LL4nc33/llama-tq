@@ -2,7 +2,7 @@
 """First prompt and follow-up turn timing against a running llama-server.
 
 For every N in --chars: send the first N characters of --text (tag A, the first prompt), then the first
-N + --extra characters (tag B, the follow-up: the same prompt plus about 480 tokens of wikitext, computed on the
+N + --extra characters (tag B, the follow-up: the same prompt plus about 460 tokens of wikitext, computed on the
 cached prefix of A). Requests go to /completion with cache_prompt=true, greedy, n_predict --n-predict.
 One line per request:
 

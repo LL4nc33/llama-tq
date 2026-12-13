@@ -168,8 +168,8 @@ default, `--anthropic-cache-ttl-default`), a later request with the same prefix 
 reports `cache_creation_input_tokens` and `cache_read_input_tokens`. `--anthropic-cache off` disables it (env `LLAMA_ARG_ANTHROPIC_CACHE`).
 
 Limits: Claude Code streams its requests, and streaming requests are not saved yet, so for Claude Code this path
-currently does nothing beyond the normal in-memory prefix reuse. Only slot 0 is used. `--anthropic-cache-max-gb` is
-stored but not enforced yet.
+currently does nothing beyond the normal in-memory prefix reuse. Only slot 0 is used. `--anthropic-cache-max-gb N`
+(default 32) caps the cache directory in GiB: expired entries go first, then the least recently used.
 
 ---
 

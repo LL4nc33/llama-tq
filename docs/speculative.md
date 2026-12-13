@@ -214,8 +214,8 @@ gains the most, at long context draft max 3. One GPU, Gemma 4 12B and Qwen3.6-35
 
 - Gemma 4 has no MTP layer in the model file; its MTP assistant is a separate small model that reads the target's KV
   cache (`mtp-gemma-4-12B-it-Q8_0.gguf` from [ggml-org/gemma-4-12B-it-GGUF](https://huggingface.co/ggml-org/gemma-4-12B-it-GGUF)):
-  `-md mtp-gemma-4-12B-it-Q8_0.gguf -ngld 99 --spec-type draft-mtp --draft-max 7`. Qwen3.5/3.6/3.8 carry the layer,
-  so `--spec-type draft-mtp` alone is enough.
+  `-md mtp-gemma-4-12B-it-Q8_0.gguf -ngld 99 --spec-type draft-mtp --draft-max 7`. Qwen3.5/3.6/3.8 GGUFs usually carry the layer,
+  so `--spec-type draft-mtp` alone is enough; some quantized files leave it out.
 - Draft length: dense models gain from long drafts on code and rewrites (7 on Gemma 4 12B); prose gains little beyond
   draft max 3. On the MoE Qwen3.6-35B-A3B, MTP gains on code and rewrites with draft max 3 but little on prose (+3 %
   with draft max 1, +0.3 % with draft max 3), so for chat that is mostly prose it hardly pays.

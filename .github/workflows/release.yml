@@ -203,8 +203,8 @@ jobs:
     # mangles dev package names — building in the container sidesteps both.
     # One archive per GPU generation, each with native code for it (a single fat binary with all architectures
     # would take several times as long as one runner job may run): Turing also carries PTX, so it JIT-runs on
-    # anything newer; Ampere covers sm_80 (A100) and sm_86 (RTX 30). Blackwell builds with CUDA 12.9: the CUDA 12.8
-    # nvlink fails the device link for sm_120a ("Internal FNLZR error", reproduced with Ninja and Make), 12.9 links and
+    # anything newer; Ampere covers sm_80 (A100) and sm_86 (RTX 30). Blackwell builds with CUDA 12.9: until the CUDA
+    # code stopped using relocatable device code, the CUDA 12.8 nvlink failed the device link for sm_120a; 12.9 links and
     # the archive runs on an RTX 5060 Ti. No PTX for sm_120a: arch-specific PTX does not run on other GPUs.
     container: nvidia/cuda:${{ matrix.gpu.image }}-devel-ubuntu24.04
 

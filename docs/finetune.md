@@ -121,7 +121,7 @@ adds or fixes:
   global-norm clipping, save/restore of the AdamW state.
 - **Hyper-connections** (`DSV4_HC_PRE`, `DSV4_HC_POST`, Qwen3.8-Flash-Next): backward checked against float64
   gradients; the CPU `ACC` takes a strided first operand.
-- **Flash attention** (`-fa on`): `GGML_OP_FLASH_ATTN_BACK` on CPU and CUDA recomputes the softmax from q
+- **Flash attention** (`-fa on`): `GGML_OP_FLASH_ATTN_BACK` on CPU, CUDA and Vulkan recomputes the softmax from q
   and k instead of storing the attention probabilities (masks, GQA, softcap, ALiBi, sinks).
 
 Not covered: the RWKV and gated linear attention ops have no backward; the rows added by `ADD_ID` (the expert biases
@@ -173,7 +173,7 @@ GPU ([known issues](#known-issues)).
 | Qwen3.8-27B UD-Q4_K_M (dense, Gated DeltaNet), same setup, `--grad-checkpoint` (1× RTX 5090) | | 6 min | 0 % → **100 %** | 0.00001 |
 | same, again with the gradient fixes of 2026-12-09 (2× RTX 2060 12 GB, 2026-12-10) | | 46 min | 0 % → **100 %** | 0.00001 |
 | Qwen3.8-Flash-Next UD-IQ1_S (qwen4exp: MoE, Gated DeltaNet, hyper-connections, sparse attention indexer, 72.5 GB), same setup, `--grad-checkpoint` (1× RTX PRO 6000 96 GB) | | 15 min | 0 % → **100 %** | < 0.00001 |
-| Qwen4-35B-A3B UD-IQ4_XS (qwen4exp, 18 GB), same setup, `-c 128 -ub 128 --grad-checkpoint`, adapter of epoch 1 (2× RTX 2060 12 GB; `-c 256` does not fit) | | 69 min | 0 % → 94 % (all misses: "Ort: Baden (im Gemeindeamt)" kept in parentheses) | 0.0012 |
+| Qwen4-35B-A3B UD-IQ4_XS (qwen4exp, 32 GB in two shards), same setup, `-c 128 -ub 128 --grad-checkpoint`, adapter of epoch 1 (2× RTX 2060 12 GB; `-c 256` does not fit) | | 69 min | 0 % → 94 % (all misses: "Ort: Baden (im Gemeindeamt)" kept in parentheses) | 0.0012 |
 | same, again on 2026-12-09 with the Gated DeltaNet gradient fix of that day (epoch 1 and epoch 2 both 100 %; before: 94 % and 82 %) | | 70 min | 0 % → **100 %** | 0.00001 |
 | Gemma-4-26B-A4B UD-IQ2_XXS (MoE), attention q/k/v/o, rank 16, AdamW 5e-5, 2 epochs, packed (1× RTX 5090) | | 6 min | 0 % → 99 % ("12.10 Uhr" → 12:00) | 0.0001 |
 | same, AdamW 1e-4 (1× RTX 5090) | | 10 min | 0 % → **100 %** | 0.00006 |

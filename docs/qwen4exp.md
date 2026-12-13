@@ -30,7 +30,7 @@ llama-server -m Qwen3.8-Flash-Next-IQ4_XS.gguf \
   marked tensors larger than 4 GiB. Requires mmap (do not combine with `--no-mmap`).
 - The table is a layer-*input* tensor, so it stays in the host (mmap) buffer and is never
   offloaded to a GPU, whatever `-ngl` says. Plan VRAM/RAM for the core weights only.
-- The indexer key cache is always F16 (one head per layer, small). TurboQuant KV types
+- The indexer key cache is f16, or `q8_0` when the attention K cache is quantized. TurboQuant KV types
   (`-ctk ktq*`/`-ctv vtq*`) apply to the regular attention cache only.
 
 ## Converting
@@ -172,7 +172,7 @@ split far more than layer order does:
 
 - Gated DeltaNet keys and queries are normalised as the reference does
   (`x * rsqrt(sum(x^2) + eps)`), for every architecture that uses it (qwen35, qwen35moe,
-  qwen3next, kimi-linear, qwen4exp).
+  qwen3next, kimi-linear, bailingmoe3, qwen4exp).
 - A failed state restore zeroes the K/V and recurrent rows it had already written. Before,
   a corrupt or mismatched state left that data in free cells, and later decodes in the same
   context could return NaN.
@@ -197,9 +197,9 @@ split far more than layer order does:
 - Multi-sequence tokens (one token in several sequences) are rejected by the PLE input: its
   n-gram history would be ambiguous.
 - Only one PLE layer is supported, and it must be a linear-attention layer (as in the model).
-- Partial rollback of the recurrent state (`n_rs_seq`) is not available for this
-  architecture: removing the last tokens of a sequence makes the server re-process the
-  prompt or fall back to a checkpoint.
+- Partial rollback of the recurrent state (`n_rs_seq`) works as for qwen35 and qwen35moe
+  when `n_rs_seq` is above 0; with 0, removing the last tokens of a sequence makes the
+  server re-process the prompt or fall back to a checkpoint.
 - The sparse gather path exists on CUDA (Turing and newer, head sizes 256, 512 and 576) and on
   Vulkan. On other backends a QSA layer walks the whole KV with a mask, so generation slows down as the context fills
   (about 19 to 17 tokens/s between a short and a 20k-token context, measured before the

@@ -30,7 +30,9 @@ bench/harness/
 
 ## Dependencies
 
-- Python 3.10+ (stdlib only — `urllib`, `json`, `csv`, `argparse`)
+- Python 3.10+; the smoke run uses only the standard library. LongBench needs `datasets` (preparation) and `jieba`,
+  `fuzzywuzzy`, `rouge` (scoring); `prepare_ruler.py --use-vendor` needs `nltk`, `wonderwords`, `transformers`, `tqdm`,
+  `numpy`, `scipy`.
 - A reachable `llama-server` exposing `/completion`
 
 No `pip install` is required for the smoke run.
@@ -63,11 +65,11 @@ only, not a quality signal.
 - `cache_prompt: false` always — KV-cache reuse masks TurboQuant
   regressions. Do not optimise this away.
 - Single-stream evals: `parallel: 1`, `cont_batching: false` for
-  determinism on MoE models (Qwen3.6-A3B expert routing is order-sensitive).
+  determinism on MoE models (Qwen3.6-35B-A3B expert routing is order-sensitive).
 - No parallel bench runs on the same GPU — VRAM contention and thermal
   drift skew measurements.
 
-## Implementation Order (from spec §9)
+## Implementation Order
 
 1. ~~Skeleton~~
 2. ~~Vendor RULER + LongBench under `vendor/`, pin SHAs~~

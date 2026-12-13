@@ -2,7 +2,8 @@
 # Benchmark report for llama-tq: detects the system, runs a short fixed llama-bench set on every backend it finds
 # (CUDA, Vulkan, CPU) and prints a Markdown block to paste into a "Benchmark report" issue on GitHub.
 #
-#   scripts/bench-report.sh                      # llama-bench from PATH, ./build*/bin or next to this script
+#   scripts/bench-report.sh                      # llama-bench from PATH, build/bin, build-cuda/bin or build-vulkan/bin, next to
+#                                                # this script or in the current directory
 #   scripts/bench-report.sh -b path/to/bin       # the directory that holds llama-bench
 #
 # Options: -b DIR (llama-bench directory), -t N (CPU threads, default: llama-bench's), --cpu-only, --no-cpu,

@@ -26,7 +26,7 @@ llama-server -m model.gguf -ngl 99 -fa on -sm tensor -fit off -c 65536 -ctk q8_0
 | `GGML_CUDA_GRAPH_CACHE=n` | how many CUDA graphs a device keeps (default 256); with `-sm tensor` every part of every batch shape has its graph, the least recently used ones go first |
 | `GGML_CUDA_P2P` | enables peer access between the GPUs when set to any value, `0` included; unset (the default) means off, because on boards with x16/x4 slots it routes traffic over the slow link (MoE prompt processing on Qwen3.6-35B-A3B was about 14 % slower) |
 
-Qwen3.8-27B Q4_K_M on two RTX 2060, in t/s; with MTP the better draft length per text
+Qwen3.8-27B UD-Q4_K_M on two RTX 2060, in t/s; with MTP the better draft length per text and `LLAMA_MTP_DECAY=1.0`
 ([benchmarks](benchmarks/README.md#speculative-decoding-two-gpus)):
 
 | | prose | code | rewrite |
@@ -46,7 +46,7 @@ Upstream has no bf16 option. The rows of 2026-11-01 (`-sm tensor` without bf16) 
 separate runs.
 
 bf16 costs no measurable accuracy here: KL divergence against an f32 reference (Qwen3.8-27B, `q8_0`, 8 chunks of 512
-tokens, 2026-11-01), prompt batches of 512 tokens / one token per batch: `-sm tensor` 0.00044 / 0.00049, with bf16
+tokens, 2026-11-01), prompt batches of 512 tokens / one token per batch: `-sm tensor` with f32 partial sums 0.00044 / 0.00049, with bf16
 0.00056 / 0.00049 (±0.00009 / ±0.00003), `-sm layer` 0.00051 / 0.00048. Upstream's `-sm tensor`: 0.0023 / 0.00050.
 
 Where we measured it: decode of dense 27B models that fit the combined VRAM of 2× RTX 2060 (Qwen3.8-27B,

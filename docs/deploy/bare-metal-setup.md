@@ -61,7 +61,7 @@ cp $(find nccl-wheel/x -name 'libnccl.so*') $BIN/
 LD_LIBRARY_PATH=$BIN $BIN/llama-server --version    # should print "found N CUDA devices"
 ```
 
-**Limitation:** an older release may lack `--cache-type-k-swa`/`-v-swa`,
+**Limitation:** an older release may lack `--cache-type-k-swa`/`--cache-type-v-swa`,
 gemma-4 ngram-spec, and the `gemma4uv` vision projector. If the server logs
 `speculative decoding not supported by this context` or the mmproj fails to
 load, you need the full build (path B).

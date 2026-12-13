@@ -18,8 +18,8 @@
   as logo and favicon and the Geist typeface, with filled bubbles for your own messages, a floating chat form, status
   cards for tool permissions and settings as grouped lists, on the desktop as on the phone. Motion runs only where the
   system allows it.
-- **The benchmarks compare llama-tq with other engines** on Qwen4-35B-A3B with the same model files, on two RTX 2060
-  and on one ([benchmarks](docs/benchmarks/README.md#against-other-engines-two-gpus)).
+- **The benchmarks compare llama-tq with other engines** on Qwen4-35B-A3B: with the same model files on two RTX
+  2060, and with each engine's own setup for a 12 GB card on one ([benchmarks](docs/benchmarks/README.md#against-other-engines-two-gpus)).
 
 **Known issues**
 
@@ -215,7 +215,7 @@
   a single write and read across the link, mat-vecs that read the same activations quantize them once, and short rows
   (the expert down projection when split) use a kernel that keeps all threads busy; the results stay the same.
 - **`-sm tensor` needs no environment variables.** CUDA graphs, the host reduction and bf16 transfers are the default
-  there. Prompts are read about 15 % faster: large sums between the GPUs go through the copy engines, which keep both
+  there. Prompts are read about 15 % faster than before: large sums between the GPUs go through the copy engines, which keep both
   directions of a slow PCIe link busy.
 - **Sparse attention reads long contexts in place and gives the same text on every run.** The indexer reads its pooled
   keys in place instead of copying all of them for every token, and its top-k selection is deterministic (before, ties
@@ -245,7 +245,7 @@
 
 - **Measured against upstream on an RTX 3090, RTX 4060 Ti and RTX 5090** (release v2026.10.31 against b11866): decode with
   a `q8_0` cache at 32k is +9 to +40 %, and on the RTX 5090 MTP is +26 to +31 %. On the RTX 3090 prefill is up to 3.6 % behind
-  and MTP on code and rewrites up to 5 % ([benchmarks](docs/benchmarks/README.md#rtx-3090-rtx-4060-ti-and-rtx-5090)).
+  and MTP on code and rewrites up to 5.4 % ([benchmarks](docs/benchmarks/README.md#rtx-3090-rtx-4060-ti-and-rtx-5090)).
 - **Tensor split compared with upstream's own `-sm tensor`:** the earlier comparison set it against upstream's layer split.
   Two RTX 2060, Qwen3.8-27B: about equal without bf16, with bf16 +5 % decode and +17 % on code with MTP, and bf16 costs no
   measurable accuracy ([tensor split](docs/tensor-split.md)).
@@ -268,8 +268,8 @@
   Spark Open, DeepSeek V3.2 (DSA), Hy3 (with MTP), Cohere2-MoE (Tiny Aya), Granite SWA and Granite Switch,
   BailingMoE3 (Ling 3), Nanbeige 4.2, Mellum, Laguna, Spark 2.5, HRM-Text (Mimir 1B), EmbeddingGemma 2.
 - **Benchmarks re-measured against upstream** (3f03b17724, two RTX 2060): decode with a `q8_0` cache at 32k is
-  1.24-2.2 times upstream, Qwen3.8-27B prefills 16 % faster, every other cell is within 1 % (Gemma 4 prefill is now
-  even); KL divergence against an f32 reference is equal or lower than upstream's. One-GPU decode, trellis, n-gram on
+  1.05-2.2 times upstream, Qwen3.8-27B prefills 15 % faster, the hybrid models decode 3-7 % faster on an empty cache,
+  every other cell is within 2 % (Gemma 4 prefill is now even); KL divergence against an f32 reference is equal or lower than upstream's. One-GPU decode, trellis, n-gram on
   two GPUs, MTP and the speculative two-GPU rows of the benchmarks page are re-measured on this tree
   ([benchmarks](docs/benchmarks/README.md#against-upstream-two-gpus)).
 
@@ -470,8 +470,8 @@
 
 - **Faster trellis encoder (`ktq2`-`ktq4`, `vtq2`-`vtq4`).** Qwen3-4B on two RTX 2060, against the release tree:
   decode 59 → 71 t/s with `ktq4` / `vtq4` and 63 → 70 with `ktq3` / `vtq3` on an empty context (8k: 47 → 55 and
-  49 → 54; 32k: +3-6 %), and the first prompt of 6.8k / 23.7k tokens takes 4.1 / 15.5 s instead of 11.8 / 41.7 s
-  (`ktq3` / `vtq3`: 4.6 / 17.1 s instead of 9.2 / 32.8; the codebook types take 2.6 / 10.4 s). Gemma 4 26B-A4B decode
+  49 → 54; 32k: +3-6 %), and the first prompt of 6.8k / 23.7k tokens takes 4.1 / 15.5 s instead of 11.8 / 41.2 s
+  (`ktq3` / `vtq3`: 4.6 / 17.1 s instead of 9.2 / 32.1; the codebook types take 2.6 / 10.4 s). Gemma 4 26B-A4B decode
   50 → 54 t/s. These changes keep the output bit-identical to the release tree (perplexity, greedy text,
   `llama-server` answers; the encoder parity below then changes some blocks). What changed: the DP of the CUDA
   encoder reads shared memory without bank conflicts and one warp picks the outliers; the K and the V write of a
@@ -534,7 +534,7 @@
 ## 2026-10-16
 
 - **The short KV cache names select the trellis types.** `ktq2`, `ktq3`, `ktq4` are now `ktq{2,3,4}_3s` and `vtq2`,
-  `vtq3`, `vtq4` are `vtq{2,3,4}_2s`, the most accurate type of each bit width; `ktq1` / `vtq1` stay `ktq1_1` /
+  `vtq3`, `vtq4` are `vtq{2,3,4}_2s`, the fast trellis types with 12 state bits (the 16-bit `vtq*_2` types are slightly more accurate); `ktq1` / `vtq1` stay `ktq1_1` /
   `vtq1_1`, and the codebook types keep their full names (`ktq4_1`, …). Qwen3-4B, KLD against f16: `ktq4`/`vtq4` 0.0087
   (`ktq4_1`/`vtq4_1` 0.025), `ktq3`/`vtq3` 0.025 (0.084), `ktq2`/`vtq2` 0.095 (0.40); exact copies of 36 sections from
   a 28k-token prompt: `ktq2`/`vtq2` 26/36 (`ktq2_1`/`vtq2_1` 0/36), `ktq2`/`q8_0` 30/36, f16 32/36. On two RTX 2060 the
@@ -623,7 +623,7 @@
   ~5 % prompt speed against a context without speculation. The n-gram modes also reserve output rows for a verify
   batch instead of the whole batch, which shrinks the compute buffer of the output device (672 → 307 MiB).
 - **New V cache types `vtq2_2s`, `vtq3_2s`, `vtq4_2s`: the trellis with 12 state bits, fast enough for decode.** Same
-  block layout and bits per value as `vtq{2,3,4}_2` (2.25 / 3.25 / 4.25 bpw, enums 59-61), but a 12-bit shift register
+  block layout and bits per value as `vtq{2,3,4}_2` (2.25 / 3.25 / 4.25 bpw, enums 117-119), but a 12-bit shift register
   (4096 states) instead of 16 bits (65536), so the Viterbi encoder, which runs for every new token, keeps its DP in
   shared memory. Qwen3-4B (RTX 2060, `q8_0` K, tg32) decodes at 77.6 / 78.0 / 75.2 t/s with `vtq2_2s` / `vtq3_2s` /
   `vtq4_2s` against 1-2 t/s with `vtq*_2` (`vtq3_1`: 89.1). KL divergence (Qwen3-4B, 40 chunks, K f16): `vtq4_2s`
@@ -635,7 +635,7 @@
 
 ## 2026-10-14
 
-- **Every common K/V pair decodes with the grouped-query kernel.** The GQA decode kernel (`fattn-vec-gqa.cu`) now takes
+- **Every common K/V pair except f16 / f16 decodes with the grouped-query kernel.** The GQA decode kernel (`fattn-vec-gqa.cu`) now takes
   K f16, `q8_0`, `q5_0`, `q4_0` and `ktq2/3/4_1` with V f16, `q8_0`, `q5_0`, `q4_0` and `vtq2/3/4_1` at head sizes 128
   and 256 (f16 / f16 stays with the tensor-core kernel). Pairs such as `q8_0` / `q4_0`, `ktq4_1` / `q8_0` or f16 /
   `vtq4_1` used to convert the whole cache to f16 at every decode step. Qwen3-4B on one RTX 2060, decode at 32k:
@@ -832,8 +832,8 @@
 
 - **All 12 evaluated models reach 100 % exact match** on the held-out appointment task (some after tuning learning rate or epochs): Qwen3-4B,
   Qwen3.5-0.8B and Qwen3.8-27B (Gated DeltaNet), Qwen3.8-Flash-Next (hyper-connections, sparse attention, 72.5 GB),
-  Ternary-Bonsai-2-27B (ternary), Qwen3.6-35B-A3B and K2-Horizon-36B (MoE), Kolibri-1 78B (MoE, 8 min on one 96 GB GPU),
-  Gemma-4-12B and Gemma-4-26B-A4B, gpt-oss-20b (MXFP4), Ministral-3B. Settings per model in [docs/finetune.md](docs/finetune.md).
+  Ternary-Bonsai-2-27B (ternary), Qwen3.6-35B-A3B and K2-Horizon-MoVA-36B-A4B (MoE), Kolibri-1 78B (MoE, 8 min on one 96 GB GPU),
+  Gemma-4-12B and Gemma-4-26B-A4B, gpt-oss-20b (MXFP4), Ministral-3-3B. Settings per model in [docs/finetune.md](docs/finetune.md).
 - Backward for the hyper-connection ops (`DSV4_HC_PRE`, `DSV4_HC_POST`), checked against float64 gradients; the CPU `ACC`
   takes a strided first dimension of src1.
 - **Faster decode with quantized KV caches:** the Hadamard rotations of K and V (q8_0, q4_0, KTQ/VTQ) run as the fast

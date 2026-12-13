@@ -43,5 +43,5 @@ SyntaxHighlightedCode and the Model UI), and `DESIGN.md` and the full Storybook 
 ## Releases
 
 Upstream llama.cpp versions the npm packages `@ggml-org/llama-ui` and `@ggml-org/llama-chat` by hand and publishes them
-from its own workflows; llama-tq has no npm publish workflow (`.github/workflows` holds `ui.yml` and `ui-build.yml`).
+from its own workflows; llama-tq has no npm publish workflow (its UI workflows are `ui.yml` and `ui-build.yml`).
 In llama-tq, Llama Chat is built by `ui-build.yml` and embedded into the llama-server of every release archive.

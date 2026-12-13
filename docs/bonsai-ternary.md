@@ -10,7 +10,7 @@ DeltaNet / attention). Two packings exist:
 | `PTQ1_0` | 143 | 5 trits per byte (as TQ1_0), group 128 | 1.75 | 5.95 GB |
 
 The weights are folded with a blockwise Sylvester Hadamard transform (block 1024, ±1 signs per
-input column). The GGUF declares it in `*.hadamard.*` metadata; the loader inserts the matching
+input column). The GGUF declares it in `prism.hadamard.*` metadata; the loader inserts the matching
 transform of the activations in front of every folded matmul (memoised when several weights share
 an input), applies the inverse after the token-embedding lookup, and handles a tied output head.
 Files without that metadata are unaffected.
@@ -20,7 +20,7 @@ Files without that metadata are unaffected.
 The formats and the models come from [Prism ML](https://huggingface.co/prism-ml): the `PQ2_0` and `PTQ1_0` packings,
 the Hadamard-folded ternary weights and the published GGUFs
 ([prism-ml/Ternary-Bonsai-2-27B-gguf](https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf)), under the Apache-2.0
-license. llama-tq adds loading these GGUFs (the type definitions, the `*.hadamard.*` metadata and the activation
+license. llama-tq adds loading these GGUFs (the type definitions, the `prism.hadamard.*` metadata and the activation
 transform in the graph) and the CUDA kernels described below.
 
 ## Running

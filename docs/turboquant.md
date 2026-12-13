@@ -1,7 +1,8 @@
 # TurboQuant — KTQ/VTQ KV Cache Quantization for CUDA, Vulkan and the CPU
 
 **Status (2026-10-16):** the short names `ktq2`-`ktq4` and `vtq2`-`vtq4` now select the trellis types (`ktq*_3s`,
-`vtq*_2s`), the most accurate type of each bit width; the number is the bits per value. They run on CUDA in the GQA and
+`vtq*_2s`), the trellis types of each bit width (for V the 16-bit `vtq*_2` are slightly more accurate but too slow to
+encode per token); the number is the bits per value. They run on CUDA in the GQA and
 vector decode kernels; verify and prompt batches convert them to f16 for the tensor-core kernel. Against the codebook types of the same bits (`ktq*_1` / `vtq*_1`, still available by their full
 names) the KL divergence drops 3-5 times on Qwen3-4B, and 2-bit K no longer loses long-context retrieval (0/36 → 26-29/36
 copies). The price is speed, because the trellis encoder runs after the prompt and for every new token: on Qwen3-4B
@@ -120,7 +121,7 @@ Pick a tier by passing two cache-type flags. `-fa on` is required.
 ```
 
 `--cache-type-k` accepts the stock quants (`f16`, `q8_0`, `q5_0`, `q4_0`, …) plus `ktq{1,2,3,4}_1` and the trellis types `ktq{2,3,4}_3s`. `--cache-type-v` accepts the stock quants plus `vtq{1,2,3,4}_1` (v1), `vtq{2,3,4}_2` and `vtq{2,3,4}_2s` (v2 Trellis), `vtq{2,3,4}_3` (v3 Trellis + outlier-split) and `vtq3_v8`; both flags parse the same list, VTQ types are meant for V (the parser also accepts them for K), and only a `ktq*_1` type given as V is stored as f16 (with a
-warning). The short names pick the most accurate type of each bit width: `ktq2`, `ktq3`, `ktq4` are `ktq{2,3,4}_3s` and `vtq2`, `vtq3`, `vtq4` are `vtq{2,3,4}_2s` (trellis); `ktq1` and `vtq1` are `ktq1_1` / `vtq1_1`, as there is no 1-bit trellis. The codebook types `*_1` decode faster and finish the first prompt sooner; pick them by their full name. Until 2026-10-16 the short names meant the `*_1` types (and `vtq2` / `vtq3` the trellis types `vtq2_2` / `vtq3_v8` until 2026-10-12).
+warning). The short names pick the trellis type of each bit width that is fast enough for decode: `ktq2`, `ktq3`, `ktq4` are `ktq{2,3,4}_3s` and `vtq2`, `vtq3`, `vtq4` are `vtq{2,3,4}_2s` (trellis); `ktq1` and `vtq1` are `ktq1_1` / `vtq1_1`, as there is no 1-bit trellis. The codebook types `*_1` decode faster and finish the first prompt sooner; pick them by their full name. Until 2026-10-16 the short names meant the `*_1` types (and `vtq2` / `vtq3` the trellis types `vtq2_2` / `vtq3_v8` until 2026-10-12).
 
 Related options:
 
@@ -190,7 +191,8 @@ Offline on the same model's K/Q rows (softmax KL per head), the same 2-outlier s
 2 outliers, 4.875 bpw: 0.043) stays behind the trellis with 2 outliers (3.625 bpw: 0.029): the gain is not only the
 outliers. Heads that are not a multiple of 128 fall back to `ktq*_1` when the cache is created. The CPU Viterbi
 encoder needs ~0.6 ms per block at 12 state bits and ~9 ms at 16 (Ryzen 7 4800H, one thread; before 2026-10-17 it
-searched every state instead of every butterfly: 13 and 380 ms).
+searched every state instead of every butterfly: 13 and 380 ms). These are times of the scalar code; the AVX2 path of
+2026-12-11 encodes about 3.5 times faster.
 
 CUDA (since 2026-10-16): the K cache write runs the shared-memory Viterbi encoder of `vtq*_2s` with the rotation
 added after the outlier pick (KTQ signs, 128-point FWHT across 128 threads, same operands and stage order as the CPU);
@@ -637,7 +639,7 @@ All scaled by `1/√32`. CPU constants: `PQ_CODEBOOK_*BIT`. CUDA constants: `PQ_
 
 ## Tried and discarded
 
-Measured and not pursued (the history is in the [changelog](../CHANGELOG.md)):
+Measured and not pursued (some of these have a [changelog](../CHANGELOG.md) entry):
 
 - **Trellis-K without outliers** (TCQ-style, April 2026; again as `ktq*_2s` in 2026-10): lost to `ktq*_1` on real K
   (see [trellis KTQ](#k-cache--trellis-ktq-ktq_3s)). With 4 fp16 outliers per block it became `ktq*_3s`: flash attention

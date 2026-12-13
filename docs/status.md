@@ -23,7 +23,8 @@ State of 2026-12-12.
 
 - [x] Every case of `test-backend-ops` passes (17102 of 17102, RTX 2060). On an RTX 3060 two copy cases failed after a
   CUDA graph of another source type was replayed; graphs compare the source types since 2026-12-09 (`CPY` 157 of 157).
-- [x] `test-llama-archs` passes for every architecture, also with `-sm tensor` on two GPUs (474 of 474).
+- [x] `test-llama-archs` passes for every architecture, also with `-sm tensor` on two GPUs for every architecture that takes it (474 of 474;
+  `hrm_text` does not take `-sm tensor`).
 - [x] The TurboQuant KV cache types are measured for accuracy (KL divergence against an f32 reference) on several
   models ([turboquant.md](turboquant.md)).
 - [x] Two GPUs without P2P: `-sm layer` and `-sm tensor` ([tensor-split.md](tensor-split.md)).

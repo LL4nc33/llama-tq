@@ -1,12 +1,12 @@
 # Models and tested setups
 
 Models run on this fork, with the command used on 2× RTX 2060 12 GB (Turing, no P2P) and what that command
-reaches. The `PQ2_0` / `PTQ1_0` ternary files load only here; Kolibri-1 loads here as `kolibri1` (upstream llama.cpp
+reaches. The `PQ2_0` / `PTQ1_0` ternary files load in this fork; Kolibri-1 loads here as `kolibri1` (upstream llama.cpp
 names the architecture `bienenelfe1` since 2026-12-10, which this fork does not load yet). Comparisons across GPUs and KV types are on the
 [benchmarks page](benchmarks/README.md); which KV type to pick: [turboquant.md](turboquant.md#recommendation).
 
 All commands assume a CUDA build and `-fa on`. Tensor split: [tensor-split.md](tensor-split.md). The speed numbers
-on this page were measured on 2× RTX 2060 between 2026-10-03 and 2026-12-12 (date per section); the ones from before
+on this page were measured on one or two RTX 2060 between 2026-10-03 and 2026-12-12 (date per section); the ones from before
 the KTQ/VTQ encoder change of 2026-10-11 decode 1–2 % faster with the TurboQuant types than the current code; current KV accuracy:
 [turboquant.md](turboquant.md#accuracy).
 
@@ -18,7 +18,7 @@ Ternary weights in groups of 128 with Hadamard-rotated activations. `PTQ1_0` pac
 Two slots with 200k context each, vision:
 
 ```bash
-GGML_CUDA_HOST_ALLREDUCE_BF16=1 llama-server -m Ternary-Bonsai-2-27B-PTQ1_0.gguf \
+llama-server -m Ternary-Bonsai-2-27B-PTQ1_0.gguf \
   --mmproj Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf \
   -ngl 99 -fa on -sm tensor -c 409600 --parallel 2 -ub 512 \
   -ctk ktq4_1 -ctv vtq4_1 --no-tq-deferred-k \
@@ -36,7 +36,7 @@ KV cache is small. Source: [unsloth/Qwen3.8-27B-GGUF](https://huggingface.co/uns
 Full 256k context with `ktq4_1`/`vtq4_1`:
 
 ```bash
-GGML_CUDA_HOST_ALLREDUCE_BF16=1 llama-server -m Qwen3.8-27B-UD-Q4_K_M.gguf \
+llama-server -m Qwen3.8-27B-UD-Q4_K_M.gguf \
   -ngl 99 -fa on -sm tensor -c 262144 \
   -ctk ktq4_1 -ctv vtq4_1 --no-tq-deferred-k --jinja
 ```
@@ -47,7 +47,7 @@ With the MTP layer of the model (faster on code and rewrites, [benchmarks](bench
 two slots of 98k context (11.1 GB per GPU):
 
 ```bash
-GGML_CUDA_HOST_ALLREDUCE_BF16=1 LLAMA_MTP_DECAY=1.0 llama-server -m Qwen3.8-27B-UD-Q4_K_M.gguf -ngl 99 -sm tensor \
+LLAMA_MTP_DECAY=1.0 llama-server -m Qwen3.8-27B-UD-Q4_K_M.gguf -ngl 99 -sm tensor \
   -fa on -c 98304 -np 2 -kvu -ctk q8_0 -ctv q8_0 --jinja --spec-type draft-mtp --draft-max 5
 ```
 
@@ -138,7 +138,7 @@ llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf -ngl 99 -fa on -t 6 
 - **Coding agent:** Claude Code (headless, against the server's `/v1/messages`) fixed bugs and implemented features in
   three small Python projects: 9 of 9 runs ended with all tests passing (10, 21 and 8 tests), without changing a test,
   in 23-56 s each.
-- **App benchmark** (36 tests: seven single-file web apps checked in a browser, text and code tasks, five languages,
+- **App benchmark** (34 tests: five single-file web apps checked in a browser, text and code tasks, five languages,
   tool calls, multi-turn, questions without an answer, 8k and 32k context; 2026-12-09): 0.962 with thinking off, 0.921 with
   thinking on. All seven apps passed except one partial check (a sand simulation drew too few colors; with thinking
   on, the self-playing snake once scored nothing within 10 s). Long context, languages and multi-turn passed fully.

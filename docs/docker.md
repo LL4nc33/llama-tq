@@ -15,7 +15,7 @@ docker run -v /path/to/models:/models -p 8080:8080 ghcr.io/ll4nc33/llama-tq:serv
   -m /models/model.gguf --host 0.0.0.0 --port 8080
 ```
 
-The TurboQuant KV types need a GPU backend, CUDA or Vulkan: build a CUDA or Vulkan image locally (below) or use the
+The TurboQuant KV types run on the CPU image too. For GPU speed build a CUDA or Vulkan image locally (below) or use the
 [release archive](https://github.com/LL4nc33/llama-tq/releases) for your GPU generation. The images of upstream
 llama.cpp (`ghcr.io/ggml-org/llama.cpp`) do not contain the changes of this fork.
 
@@ -39,5 +39,5 @@ Build arguments: `CUDA_VERSION` (default `12.8.1`, also for Blackwell, see [buil
 `CUDA_DOCKER_ARCH` (default: all architectures of the CMake build, which takes much longer). The targets `full`, `light` and `server` match the published images.
 
 The Vulkan Dockerfile in [.devops/](../.devops/) builds this fork with the TurboQuant KV types. The other backends (ROCm,
-MUSA, SYCL, OpenVINO) have Dockerfiles as in upstream; they are built and used the same way, contain no TurboQuant KV
-types and are not tested with this fork.
+MUSA, SYCL, OpenVINO) have Dockerfiles as in upstream; they are built and used the same way and are not tested with this
+fork.

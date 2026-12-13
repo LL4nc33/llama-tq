@@ -84,7 +84,7 @@ cloud GPUs (2026-11-01, upstream b11866). More models and GPUs: [benchmarks](doc
 | CPU | TurboQuant types and training, tested on x86-64 |
 | Metal | upstream code, untested |
 
-Every feature with its test: [status](docs/status.md).
+Every item with its test, or the reason it is still open: [status](docs/status.md).
 
 ## Known issues
 

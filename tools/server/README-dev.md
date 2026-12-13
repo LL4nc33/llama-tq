@@ -224,7 +224,8 @@ llama-tq never downloads a prebuilt UI (`LLAMA_USE_PREBUILT_UI` is off).
   connection drops; the UI reattaches and replays the buffered events (`server-stream.cpp`).
 - `/models/sse`: the model's state (`loading`, `loaded`, `sleeping`, `unloaded`) for a single-model server, also while
   the model loads.
-- `/tools`: answers 403 when the built-in tools are off, which the UI reads as a plain chat.
+- `/tools`: answers 403 when neither the built-in tools nor MCP servers are on, which the UI reads as a plain chat.
 - `/tools/tasks` (POST moves a running command to the background, DELETE stops one), `/tools/tasks/events`,
   `/tools/tasks/output`: background tasks of the shell tool and their output.
-- `/cors-proxy`: fetches icons and favicons for the UI, only with `--webui-mcp-proxy`.
+- `/cors-proxy`: forwards the requests of MCP servers that use the proxy, and the icons and favicons the UI shows; only
+  with `--webui-mcp-proxy`.

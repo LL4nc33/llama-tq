@@ -88,7 +88,8 @@ averaged (RTX 5090: one round). Decode at empty / 32k context in t/s:
 | `ktq2` / `vtq2` | 2.6 | 86 / 55 | 138 / 98 | 166 / 120 |
 
 At 32k context the codebook pairs and `q4_0` decode 16-47 % faster than f16 (`q8_0` 17-23 %); the trellis pairs
-(encoder per token) stay 35-45 % below the codebook pairs and below f16 (RTX 2060: 31-34 %). Verify batches of 16 queries at 32k
+(encoder per token) stay 35-48 % below the codebook pairs and below f16 (on two RTX 2060, in the trellis table above: 31-34 % below the
+codebook pairs). Verify batches of 16 queries at 32k
 (speculative decoding): `ktq3` / `vtq3` 706 / 1151 / 1413 t/s, `ktq4_1` / `vtq4_1` 574 / 979 / 1290, `q8_0` / `q8_0` 463 /
 741 / 992 (A40 / 4090 / 5090). In the same run `test-backend-ops` passed every TurboQuant `SET_ROWS`, `GET_ROWS` and
 flash-attention case it reached on all three GPUs and on a TITAN RTX (Turing), and the KL divergence of every pair
@@ -342,7 +343,7 @@ the batch size changes at most steps; since 2026-10-22 each size up to 16 tokens
 buffers of the main graph, no extra VRAM) instead of being built again, which with `-sm tensor` cost about 8 ms per
 step (prose with draft max 5 30.5 → 34.5 t/s; layer split: under 2 ms per rebuild, 22.7 → 22.9). Since 2026-10-22 the
 logits also cross to the host as the best candidates of each device's part of the vocabulary instead of whole rows, which
-GPU 0 (slow slot, 1.6 GB/s to the host) took about 0.3 ms for per draft token: 34.5 / 50.4 / 41.7 → 35.6 / 52.9 / 43.4.
+GPU 0 (slow slot, 1.6 GB/s to the host) took about 0.3 ms per draft token: 34.5 / 50.4 / 41.7 → 35.6 / 52.9 / 43.4.
 
 Reproduce: [scripts/eval](../../scripts/eval/README.md#speculative-decoding-two-gpus).
 
@@ -473,7 +474,7 @@ t/s:
 | llama-tq, `-sm tensor` | 67.0 | 65.3 | **107.1** | **99.9** | 889 |
 | Strata | **67.8** | **75.2** | 106.8 | 97.7 | 918 |
 
-Answer quality with the app benchmark of this repository (36 tests: generated apps checked in a headless browser, text,
+Answer quality with the app benchmark of this repository (34 tests: generated apps checked in a headless browser, text,
 languages, tool calls, multi-turn, honesty, long context; thinking off, temperature 0, seed 42, one run per engine;
 upstream `-sm layer`, llama-tq `-sm tensor`, Strata with MTP):
 
