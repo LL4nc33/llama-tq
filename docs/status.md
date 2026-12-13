@@ -148,7 +148,7 @@ that are not in the training data, partly asked in phrasings never trained ([fin
 - [x] Products of f32 tensors (LoRA matrices, gradients) run in f32 since 2026-12-09; before, they rounded to f16 and
   lost small gradients. `MUL_MAT` 1261 of 1261 and `MUL_MAT_ID` 847 of 847 on RTX 2060 and RTX 3060, also with tiny
   activations.
-- [ ] 1.23 to 1.8 times slower than CUDA on the same GPU (Qwen3.5-0.8B LoRA 0.51 against 0.41 s per step of 512 tokens, to be re-measured,
+- [ ] 1.23 to 1.8 times slower than CUDA on the same GPU (Qwen3.5-0.8B LoRA 0.51 against 0.41 s per step of 512 tokens, 2026-12-12,
   Granite-4.0-H-350M 182 against 100 s for a run, [finetune.md](finetune.md);
   5 times before 2026-12-11, when CUDA took 0.48 s). The input gradients of the matrix products against quantized
   weights are the largest part (both on the tensor cores in scaled f16; the product with the output head takes 35 ms

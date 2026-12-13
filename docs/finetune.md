@@ -376,7 +376,7 @@ for the same layout), so the entries are the steadier measure.
   recurrent state of Gated DeltaNet layers carries over from one example to the next. On the list task this did not
   change the result measurably ([long examples](#examples-longer-than-the-window)).
 - **Vulkan:** 1.23 to 1.8 times slower than CUDA on an RTX 2060 (Qwen3.5-0.8B, LoRA, 512 tokens per step: 0.51 s against
-  0.41 s, to be re-measured; Granite-4.0-H-350M 182 against 100 s for the whole run; 5 times before 2026-12-11, when the Gated DeltaNet backward used one workgroup per head, the input
+  0.41 s, 2026-12-12; Granite-4.0-H-350M 182 against 100 s for the whole run; 5 times before 2026-12-11, when the Gated DeltaNet backward used one workgroup per head, the input
   gradients of the matrix products, against the quantized weights, ran in a kernel with one value per thread and the
   flash attention backward took one query row per subgroup). Vulkan and CUDA both
   multiply the input gradients on the tensor cores in scaled f16 now; the flash attention backward uses f32 matrix
