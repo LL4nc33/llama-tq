@@ -17,8 +17,9 @@
   a tools runtime over SSH or in a container resolve `~` and `~/…` in paths and in the working folder (the folder
   picker of the UI answered "path does not exist or is not a directory: ~").
 - **Web UI in llama-tq's own look (experimental):** the colours of the project's website, the pixel face as logo and
-  favicon, the Geist typeface, filled bubbles for your own messages, messages and status cards that ease in, accent
-  switches, and the desktop settings grouped into cards like the phone's.
+  favicon, the Geist typeface, filled bubbles for your own messages, a floating chat form, status cards for tool
+  permissions, and settings as grouped lists with hairline rows, filled fields and a segmented theme control on the
+  desktop as on the phone. Motion only where the system allows it.
 - **Comparison with other engines** in the [benchmarks](docs/benchmarks/README.md#against-other-engines-two-gpus):
   upstream llama.cpp, llama-tq and Strata on Qwen4-35B-A3B with the same model files, two RTX 2060 and one.
 
