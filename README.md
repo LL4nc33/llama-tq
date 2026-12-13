@@ -103,7 +103,7 @@ Every item with its test, or the reason it is still open: [status](docs/status.m
 ## Docs
 
 [TurboQuant](docs/turboquant.md) · [Fine-tuning](docs/finetune.md) · [Tensor split](docs/tensor-split.md) ·
-[Speculative decoding](docs/speculative.md) · [Vulkan](docs/vulkan.md) · [Models](docs/models.md) ·
+[Speculative decoding](docs/speculative.md) · [Vulkan](docs/vulkan.md) · [Models](docs/models.md) · [Web UI](docs/web-ui.md) ·
 [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 
 ## Contributing
