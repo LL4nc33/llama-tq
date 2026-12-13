@@ -118,6 +118,18 @@ The LoRA run of the appointment task (Qwen3.5-0.8B Q8_0, two epochs, 125 s) reac
 | CPU | Qwen3-4B Q4_K_M | pp512 | f16/f16 | 91.2 |
 | CPU | Qwen3-4B Q4_K_M | tg128 | f16/f16 | 27.6 |
 
+Qwen4-35B-A3B UD-IQ4_XS (29.8 GiB) on a second rented DGX Spark the same day, the same build, `llama-bench -ngl 99
+-fa 1 -p 512 -n 128 -d 0,32768`, in t/s:
+
+| KV cache | pp512 | tg128 | pp512 at 32k | tg128 at 32k |
+|---|---:|---:|---:|---:|
+| f16 / f16 | 2013 | 62.70 | 1922 | 56.32 |
+| `q8_0` / `q8_0` | 2031 | 61.90 | 1867 | 56.37 |
+| `ktq4_1` / `vtq4_1` | 2028 | 60.73 | 1884 | 56.25 |
+
+At 128k context (`-p 0 -n 64 -d 131072`) `ktq4_1` / `vtq4_1` decode at 55.44 t/s. The same test with f16 stopped with a
+CUDA error; this is open.
+
 The release has no archive for the DGX Spark. Build it yourself with CUDA 13:
 
 ```sh
