@@ -15,7 +15,7 @@ the history in the [changelog](CHANGELOG.md).
 | **More architectures** | Kolibri-1 as `kolibri1` (upstream names it `bienenelfe1` since 2026-12-10), K2-Horizon-MoVA-36B-A4B, Qwen3.8, Qwen3.8-Flash-Next and Ternary-Bonsai-2. | [models.md](docs/models.md) |
 | **Automatic placement** | `-fit` (on by default) places layers, experts in RAM and context to the free device memory. | [models.md](docs/models.md) |
 | **Claude Code** | Anthropic-compatible `/v1/messages` with `cache_control` prompt caching (non-streaming requests, needs `--slot-save-path`), launcher script. | [claude-code.md](docs/claude-code.md) |
-| **Releases** | Linux CPU and Vulkan (x64, arm64), one CUDA archive per GPU architecture (sm75, sm80, sm86, sm89, sm120), CPU Docker images. | [build.md](docs/build.md#release-archives), [docker.md](docs/docker.md) |
+| **Releases** | Linux CPU and Vulkan (x64, arm64), one CUDA archive per GPU generation (sm75, sm86, sm89, sm120), CPU Docker images. | [build.md](docs/build.md#release-archives), [docker.md](docs/docker.md) |
 | **Vulkan backend** | Current upstream `ggml-vulkan` with the TurboQuant cache types and the Qwen4 ops; tested on NVIDIA GPUs (RTX 2060, RTX 3060). Fine-tuning runs the backward ops of the tested models on the GPU (1.2 to 1.8 times the time of CUDA); `-sm tensor` sums through host memory, its prompt is as fast as `-sm layer`, decoding still slower. | [vulkan.md](docs/vulkan.md) |
 
 ## In flight
