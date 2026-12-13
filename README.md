@@ -8,7 +8,7 @@
 [![Release](https://img.shields.io/github/v/release/LL4nc33/llama-tq?color=brightgreen)](https://github.com/LL4nc33/llama-tq/releases)
 [![Upstream](https://img.shields.io/badge/upstream-llama.cpp-orange)](https://github.com/ggml-org/llama.cpp)
 
-![The web UI of llama-server](docs/images/llama-tq-ui.png)
+![The llama-tq web UI answering a question, first in the dark theme, then in the light theme](docs/images/llama-tq-ui.svg)
 
 </div>
 
