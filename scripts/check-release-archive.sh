@@ -23,7 +23,7 @@ bin=$(find "$dir" -mindepth 1 -maxdepth 1 -type d | head -n 1)
 fail=0
 err() { echo "ERROR: $*"; fail=1; }
 
-for tool in llama-server llama-cli llama-bench llama-quantize llama-perplexity llama-finetune; do
+for tool in llama-server llama-cli llama-bench llama-quantize llama-perplexity llama-finetune bench-report.sh; do
     [ -x "$bin/$tool" ] || err "missing $tool"
 done
 

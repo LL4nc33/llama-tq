@@ -99,8 +99,26 @@ Every feature with its test: [status](docs/status.md).
 
 ## Contributing
 
-Benchmark numbers from other GPUs are welcome. Run [bench-report.sh](scripts/bench-report.sh) (Linux) or
-[bench-report.ps1](scripts/bench-report.ps1) (Windows) and post the output as a
+Benchmark numbers from other GPUs are welcome. The release archives contain the benchmark script. In the unpacked
+folder run:
+
+```sh
+./bench-report.sh
+```
+
+From your own build:
+
+```sh
+scripts/bench-report.sh -b build/bin
+```
+
+On Windows, from your own build:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\bench-report.ps1 -BinDir build\bin\Release
+```
+
+It downloads two small models once (3.3 GB) and takes a few minutes. Post its output as a
 [benchmark report](https://github.com/LL4nc33/llama-tq/issues/new?template=benchmark-report.yml).
 
 Built on [llama.cpp](https://github.com/ggml-org/llama.cpp). MIT license.
