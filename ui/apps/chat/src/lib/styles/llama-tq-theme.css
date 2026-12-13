@@ -318,26 +318,32 @@ body:has([data-chat-form-lifted]) {
 }
 
 /* desktop settings groups: rows of fields divided by hairlines as in a grouped list, fields filled rather than
-   outlined. A card of rows has no padding of its own; any other content (import, export, voice) keeps the card's */
+   outlined. A card of rows (fields, or a block that brings its rows in one wrapper) has no padding of its own; any
+   other content (import, export) keeps the card's */
 .lt-settings-card:has(> .lt-settings-row, > .lt-settings-rows) {
 	padding: 0;
 }
-.lt-settings-card:has(> .lt-settings-row, > .lt-settings-rows) > * {
+.lt-settings-card:has(> .lt-settings-row, > .lt-settings-rows) > *,
+.lt-settings-card > .lt-settings-rows > * {
 	margin-block: 0;
 }
 .lt-settings-card > .lt-settings-rows {
 	gap: 0;
 }
-:is(.lt-settings-row, .lt-settings-card > .lt-settings-rows > *) {
+.lt-settings-card > .lt-settings-row,
+.lt-settings-card > .lt-settings-rows > * {
 	padding: 0.875rem 1rem;
 }
-/* a field that belongs to the one above it keeps its indent */
-.lt-settings-row.pl-6 {
-	padding-left: 2.5rem;
-}
-:is(.lt-settings-row, .lt-settings-rows) + :is(.lt-settings-row, .lt-settings-rows),
+.lt-settings-card > * + *,
 .lt-settings-card > .lt-settings-rows > * + * {
 	border-top: 1px solid color-mix(in oklab, var(--line-default) 60%, transparent);
+}
+.lt-settings-card:not(:has(> .lt-settings-row, > .lt-settings-rows)) > * + * {
+	border-top: 0;
+}
+/* a field that belongs to a switch above it in the same card keeps an indent */
+.lt-settings-card .lt-settings-row:not(.pl-6) ~ .lt-settings-row.pl-6 {
+	padding-left: 2.5rem;
 }
 .lt-settings-card :is([data-slot='input'], [data-slot='textarea']) {
 	border-color: transparent;
@@ -353,7 +359,102 @@ body:has([data-chat-form-lifted]) {
 	border-color: var(--line-danger);
 }
 
+/* the context gauge fills in the accent while there is room, then warning and danger as before */
+.lt-context-gauge {
+	--fg-info: var(--action-primary);
+	--fill-info: var(--action-primary);
+}
+
+/* search fields are filled bars, as on a phone, not outlined boxes */
+input[type='search'][data-slot='input'] {
+	border-color: transparent;
+	border-radius: 0.75rem;
+	background-color: var(--surface-muted);
+	box-shadow: none;
+}
+input[type='search'][data-slot='input']:focus-visible {
+	border-color: var(--line-focus);
+}
+
+/* a code block's language is a quiet label, not the loudest word of the reply */
+.markdown-content .code-block-wrapper .code-block-header .code-language {
+	color: var(--fg-muted);
+	letter-spacing: 0.02em;
+	text-transform: none;
+}
+
 /* deny on a permission card: a lighter red in dark, so it reads on the card's glass key */
 .dark .lt-deny {
 	color: oklch(0.7 0.19 28);
+}
+
+/* the theme choice in desktop settings as a segmented control: one track, the chosen key raised on it */
+.lt-settings-card [data-slot='toggle-group'] {
+	gap: 2px;
+	padding: 2px;
+	border: 0;
+	border-radius: 0.625rem;
+	background: var(--surface-muted);
+	box-shadow: none;
+}
+.lt-settings-card [data-slot='toggle-group-item'] {
+	border: 0;
+	border-radius: 0.5rem;
+	background: transparent;
+	color: var(--fg-muted);
+}
+.lt-settings-card [data-slot='toggle-group-item'][data-state='on'] {
+	background: var(--surface-raised);
+	color: var(--fg-default);
+	box-shadow: var(--elevation-control);
+}
+
+/* reasoning and tool steps read as disclosure rows: a quiet fill under the pointer (the divider style is left out) */
+.group\/collapsible > [data-slot='collapsible-trigger']:not(:has(> [aria-hidden='true'])) {
+	margin-inline: -0.5rem;
+	padding-inline: 0.5rem;
+	border-radius: 0.625rem;
+	transition: background-color 0.15s;
+}
+@media (hover: hover) {
+	.group\/collapsible > [data-slot='collapsible-trigger']:not(:has(> [aria-hidden='true'])):hover {
+		background: var(--action-quiet-hover);
+	}
+}
+
+/* the actions under a message: round keys with a quiet fill on hover, a step back until the message is pointed at */
+.lt-message-actions [data-slot='button'] {
+	border-radius: 9999px;
+}
+@media (hover: hover) {
+	.lt-message-actions [data-slot='button']:hover {
+		background: var(--action-quiet-hover);
+	}
+	.lt-message-actions {
+		opacity: 0.55;
+	}
+	:is(.chat-message-user, .chat-message-assistant):hover .lt-message-actions,
+	.lt-message-actions:focus-within {
+		opacity: 1;
+	}
+}
+
+/* a whole number sits at the end of its row, as in a phone's settings, not in a field across the card */
+@media (width >= 48rem) {
+	.lt-settings-row:has(> .relative > [data-slot='input'][type='number']) {
+		display: grid;
+		grid-template-columns: 1fr 8rem;
+		align-items: center;
+		column-gap: 1.5rem;
+		row-gap: 0.25rem;
+	}
+	.lt-settings-row:has(> .relative > [data-slot='input'][type='number']) > * {
+		margin-block: 0;
+	}
+	.lt-settings-row:has(> .relative > [data-slot='input'][type='number']) > p {
+		grid-column: 1 / -1;
+	}
+	.lt-settings-row [data-slot='input'][type='number'] {
+		text-align: end;
+	}
 }

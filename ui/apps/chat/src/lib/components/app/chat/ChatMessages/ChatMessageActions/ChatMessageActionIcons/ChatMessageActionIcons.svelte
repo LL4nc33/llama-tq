@@ -80,7 +80,7 @@
 		{/if}
 
 		<div
-			class="pointer-events-auto inset-0 flex items-center gap-1.5 opacity-100 transition-all duration-150"
+			class="lt-message-actions pointer-events-auto inset-0 flex items-center gap-1.5 opacity-100 transition-all duration-150"
 		>
 			<ActionIcon {...ACTION_ICON_PROPS} icon={Copy} onclick={messageActions.copy} tooltip="Copy" />
 

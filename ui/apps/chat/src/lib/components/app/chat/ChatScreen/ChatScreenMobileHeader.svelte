@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ChevronDown } from '@lucide/svelte';
 	import { HOME_TILDE, SET_WORKING_DIRECTORY_LABEL } from '#lib/constants/index.ts';
 	import { conversationsStore, toolsStore } from '#lib/stores/index.ts';
 	import { lastPathSegment } from '#lib/utils/index.ts';
@@ -34,12 +35,15 @@
 
 	{#if showWorkingDirectory}
 		<button
-			class="pointer-events-auto max-w-full truncate text-body-sm leading-4 text-muted-foreground"
+			class="pointer-events-auto inline-flex max-w-full items-center gap-1 text-body-sm leading-4 text-muted-foreground"
 			onclick={onWorkingDirectoryClick}
 			title={directory ?? undefined}
 			type="button"
 		>
-			{directoryLabel}
+			<span class="truncate">{directoryLabel}</span>
+
+			<!-- a menu, as an iOS title shows it -->
+			<ChevronDown aria-hidden="true" class="size-3 shrink-0 opacity-60" />
 		</button>
 	{/if}
 </div>

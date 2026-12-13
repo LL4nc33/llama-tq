@@ -34,7 +34,7 @@
 
 			<!-- the body is flush with the dialog, so the corner close needs its own inset -->
 			<Dialog.Close
-				class="absolute top-0 right-0 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden max-md:top-1 max-md:right-1 {PANEL_CLOSE_MOBILE_CLASS}"
+				class="absolute top-0 right-0 grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-(--action-quiet-hover) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus:outline-hidden max-md:top-1 max-md:right-1 {PANEL_CLOSE_MOBILE_CLASS}"
 			>
 				<X class="size-4" />
 
