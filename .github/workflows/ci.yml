@@ -8,11 +8,11 @@ on:
     branches:
       - main
     paths: ['**/CMakeLists.txt', '**/*.cmake', '**/*.h', '**/*.hpp', '**/*.c', '**/*.cpp', '**/*.cu', '**/*.cuh',
-            'models/templates/**', '.github/workflows/ci.yml']
+            '**/*.comp', '**/*.glsl', 'models/templates/**', '.github/workflows/ci.yml']
   pull_request:
     types: [opened, synchronize, reopened]
     paths: ['**/CMakeLists.txt', '**/*.cmake', '**/*.h', '**/*.hpp', '**/*.c', '**/*.cpp', '**/*.cu', '**/*.cuh',
-            'models/templates/**', '.github/workflows/ci.yml']
+            '**/*.comp', '**/*.glsl', 'models/templates/**', '.github/workflows/ci.yml']
 
 permissions:
   contents: read
@@ -22,6 +22,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # compiles every Vulkan shader with the glslc of Ubuntu 24.04, the oldest compiler a release build uses
+  vulkan-shaders:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: ccache
+        uses: ggml-org/ccache-action@v1.2.21
+        with:
+          key: ci-vulkan-shaders
+          evict-old-files: 1d
+
+      - name: Dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential glslc libvulkan-dev spirv-headers ninja-build
+
+      - name: Build the Vulkan backend
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_VULKAN=ON \
+            -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF
+          cmake --build build --target ggml-vulkan -j $(nproc)
+
   linux-cpu:
     runs-on: ubuntu-24.04
     steps:
