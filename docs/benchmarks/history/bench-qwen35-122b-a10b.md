@@ -1,6 +1,6 @@
 # Qwen3.5-122B-A10B Bench — Expert-Offload Sweep (Research)
 
-Experimental deployment test on a research fork, not a deploy guide.
+> Historical experiment of 2026-04-23. Experimental deployment test on a research branch, not a deploy guide.
 
 Date: 2026-04-23
 Model: `Qwen3.5-122B-A10B-UD-IQ2_XXS.gguf` (34.11 GiB)
@@ -31,7 +31,7 @@ GQA(2) + 48 layers = ~9 KB per-token KV at f16 → even 262k ctx needs only ~2.3
 
 ```bash
 ./build/bin/llama-server \
-  -m ~/models/Qwen3.5-122B-A10B-UD-IQ2_XXS.gguf \
+  -m <models>/Qwen3.5-122B-A10B-UD-IQ2_XXS.gguf \
   --host 0.0.0.0 --port 8080 \
   -c 200000 -ngl 99 -ts 12,12 -fa on \
   --cache-type-k ktq2_1 --cache-type-v vtq2_1 \

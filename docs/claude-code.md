@@ -71,7 +71,7 @@ No credentials in the Claude config, server stays bound to `127.0.0.1`.
 
 ```bash
 # terminal 1 — tunnel
-ssh -N -L 8080:localhost:8080 user@gpu-host
+ssh -N -L 8080:localhost:8080 you@your-server
 
 # terminal 2 — Claude Code
 ./scripts/llama-tq-launch-claude.sh --server http://localhost:8080
@@ -97,10 +97,13 @@ The wrapper is a short bash script. Roughly:
 
 ```bash
 export ANTHROPIC_BASE_URL="$SERVER_URL"
+export ANTHROPIC_API_KEY=""
 export ANTHROPIC_AUTH_TOKEN="llama-tq"      # any non-empty string works
+export CLAUDE_CODE_ATTRIBUTION_HEADER=0
 export ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL"
 export ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL"
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODEL"
+export CLAUDE_CODE_SUBAGENT_MODEL="$MODEL"
 exec claude --model "$MODEL" "$@"
 ```
 

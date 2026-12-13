@@ -79,7 +79,8 @@ kimi-linear, llama, gemma3, deepseek2.
       -c 65536 -ub 256 -t 6 -fa on --no-op-offload --tensor-read-lazy auto
   ```
 
-  Keep the KV cache at f16. A `q8_0` cache halves the attention cache (768 to 408 MiB at
+  Keep the KV cache at f16 in this run (measured before the TurboQuant V fix of 2026-10-12, see
+  [models.md](models.md)). A `q8_0` cache halves the attention cache (768 to 408 MiB at
   32k) and runs at the same speed with a short context, but generation with `q8_0` goes
   through the vector flash-attention kernel, which slows down with the filled context: at
   36k tokens of context it generates 13.0 tokens/s against 19.4 with f16 (same answer). At
@@ -199,6 +200,7 @@ split far more than layer order does:
 - Partial rollback of the recurrent state (`n_rs_seq`) is not available for this
   architecture: removing the last tokens of a sequence makes the server re-process the
   prompt or fall back to a checkpoint.
-- The CUDA flash attention has no sparse path: a QSA layer still walks the whole KV with a
-  mask, so generation slows down as the context fills (about 19 to 17 tokens/s between a
-  short and a 20k-token context).
+- The sparse gather path is CUDA only (Turing and newer, head size 256). On other backends a
+  QSA layer walks the whole KV with a mask, so generation slows down as the context fills
+  (about 19 to 17 tokens/s between a short and a 20k-token context, measured before the
+  sparse path).

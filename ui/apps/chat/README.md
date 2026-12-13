@@ -2,6 +2,8 @@
 
 Llama Chat is the chat app for llama.cpp: a web interface for llama-server, built with SvelteKit on [Llama UI](../../lib/ui/README.md) (`@ggml-org/llama-ui`), the design system in `ui/lib/ui`. llama-server embeds it, and `npx llama-chat` runs it anywhere.
 
+llama-tq builds it in its own look (colours, logo, typeface, settings layout), which is experimental; `VITE_PUBLIC_APP_NAME=llama-tq npm run build` shows the llama-tq name, without it the app is called Llama Chat.
+
 It works with a llama-server in either mode: **MODEL** (one model) or **ROUTER** (many models, loaded and unloaded on demand).
 
 ## Contents
@@ -72,7 +74,7 @@ The dev server forwards the API (`/v1`, `/props`, `/models`, `/tools`, `/slots`,
 
 | Command               | What it does                                                    |
 | --------------------- | --------------------------------------------------------------- |
-| `npm run build`       | The production build, in `dist/`                                |
+| `npm run build`       | The build for deployment, in `dist/`                             |
 | `npm run check`       | Type checking with svelte-check                                 |
 | `npm run lint`        | Prettier and ESLint; `npm run format` fixes what they can       |
 | `npm run test:unit`   | Unit tests (Vitest, `tests/unit`)                               |
@@ -155,13 +157,13 @@ sequenceDiagram
 
 ### Cross-origin isolation
 
-llama-server serves the UI with `Cross-Origin-Embedder-Policy: require-corp` and `Cross-Origin-Opener-Policy: same-origin`, so every cross-origin asset needs the other origin's consent. Hugging Face Hub avatars and metadata are requested in CORS mode, which the Hub allows. MCP server icons and search-result favicons go through llama-server's `/cors-proxy` when it runs with `--ui-mcp-proxy`, and fall back to a bundled icon otherwise.
+llama-server serves the UI with `Cross-Origin-Embedder-Policy: require-corp` and `Cross-Origin-Opener-Policy: same-origin`, so every cross-origin asset needs the other origin's consent. Hugging Face Hub avatars and metadata are requested in CORS mode, which the Hub allows. MCP server icons and search-result favicons go through llama-server's `/cors-proxy` when it runs with `--webui-mcp-proxy`, and fall back to a bundled icon otherwise.
 
 ## Build and embedding
 
 `npm run build` generates the PWA icons, bundles the app with Vite and writes it to `dist/` (or to `LLAMA_UI_OUT_DIR`) as static files: `index.html`, one JS and one CSS bundle under `_app/`, the service worker, the web manifest and `build.json` with the version (`LLAMA_BUILD_NUMBER`, `b0000` locally). Paths are relative and routing uses the URL hash, so `dist` works from any path.
 
-llama-server embeds it: when llama-server is built, `scripts/ui-assets.cmake` takes `ui/apps/chat/dist` if it exists, runs `npm run build` if `LLAMA_BUILD_UI` is on, or downloads the release's prebuilt `dist.tar.gz` from Hugging Face, and compiles every file into the binary. The same `dist` is what `npx @ggml-org/llama-chat` serves.
+llama-server embeds it: when llama-server is built, `scripts/ui-assets.cmake` takes `ui/apps/chat/dist` if it exists, runs `npm run build` if `LLAMA_BUILD_UI` is on, or, only with `LLAMA_USE_PREBUILT_UI=ON` (off in llama-tq), downloads upstream's prebuilt `dist.tar.gz` from Hugging Face, which is upstream's UI without llama-tq's look; it compiles every file into the binary. The llama-tq release archives embed the UI built by `.github/workflows/ui-build.yml`.
 
 **Plain chat and agent mode.** Llama Chat is a plain chat, a message and its reply with reasoning when the model gives it, unless llama-server offers the agentic features: its built-in tools or its proxy, which `llama-server --agent` turns on together. `llama-server --ui-agent` turns agent mode on with neither: the model gets only the tools that run in the browser, and MCP servers the browser reaches itself. The app reads this from `/props` and `/tools`. With them it adds llama-server's tools, the working folder and the Agent settings. A plain chat still runs the agentic loop for the tools that run in the browser, and for the MCP servers' while Enable MCP is on, with the tools menu and the Tools settings for them. Tool calls in earlier conversations still display.
 

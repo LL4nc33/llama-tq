@@ -82,7 +82,7 @@ From the wikitext-2 sweep (chunks=3, ctx=512):
 | llama-tq f16/f16 baseline | 7.2044 | 0.00% |
 | **llama-tq ktq2/vtq2** | **7.1807** | **−0.33%** (within stderr of f16) |
 | llama-tq ktq2/vtq3 | 7.2024 | −0.03% (close to f16) |
-| upstream baseline (legacy 35B deploy ktq2_1/vtq2_1) | 7.4816 | +3.85% |
+| llama-tq legacy deploy (35B, `ktq2_1`/`vtq2_1`) | 7.4816 | +3.85% |
 
 ## 5. TL;DR
 
@@ -93,7 +93,7 @@ From the wikitext-2 sweep (chunks=3, ctx=512):
 ```bash
 # Build llama-tq
 git clone https://github.com/LL4nc33/llama-tq && cd llama-tq
-git checkout turboquant
+git checkout turboquant   # the release branch at the time; it is `main` now
 cmake -B build -DGGML_CUDA=ON
 cmake --build build -j2 --target llama-bench
 
@@ -124,9 +124,9 @@ OMP_WAIT_POLICY=passive ./llama.cpp-upstream/build/bin/llama-bench -m $MODEL \
 ## 8. Note on Active Competitors
 
 For context:
-- **vLLM** merged TurboQuant April 15, 2026 (PR #38479) — datacenter-targeted, requires Hopper FP8
-- **TheTom/llama-cpp-turboquant** (1.1k stars) ships `turbo3`/`turbo4` symmetric K=V types
-- **spiritbuun/buun-llama-cpp** (526 stars) ships Trellis-Coded turbo*_tcq, asymmetric default
-- **scrya-com/RotorQuant** (940 stars) claims block-diagonal rotation faster than FWHT
+- **vLLM** merged TurboQuant on April 15, 2026 (PR #38479)
+- **TheTom/llama-cpp-turboquant** ships `turbo3`/`turbo4` symmetric K=V types
+- **spiritbuun/buun-llama-cpp** ships Trellis-Coded turbo*_tcq, asymmetric default
+- **scrya-com/RotorQuant** describes block-diagonal rotation faster than FWHT
 
-llama-tq's unique position: **first to ship K vs V as separate type-families with full FA dispatch matrix**, including Hadamard-domain Q·K trick (no K-dequant), Trellis V (vtq*_2), and outlier-channel-split (vtq*_3).
+llama-tq ships K and V as separate type families with a full flash-attention dispatch matrix, including Hadamard-domain Q·K trick (no K-dequant), Trellis V (vtq*_2), and outlier-channel-split (vtq*_3).

@@ -12,9 +12,9 @@
 
 </div>
 
-llama-tq runs and fine-tunes models on GPUs with 12 to 32 GB, with CUDA as the main backend and Vulkan and the CPU for
+llama-tq runs and fine-tunes models on GPUs from 12 GB up, with CUDA as the main backend and Vulkan and the CPU for
 both inference and training. It is tested on NVIDIA: developed on two RTX 2060 12 GB without P2P, RTX 30, 40 and 50
-cards measured on rented cloud GPUs.
+cards and an A40 measured on rented cloud GPUs.
 
 ## What it adds
 
@@ -31,7 +31,7 @@ cards measured on rented cloud GPUs.
 - [Vulkan](docs/vulkan.md): the TurboQuant KV cache types without CUDA; tested on NVIDIA GPUs only (RTX 2060, RTX 3060),
   AMD and Intel are untested
 - [Qwen4-35B-A3B](docs/models.md#qwen4-35b-a3b-qwen4exp) with up to 512k context on one 12 GB GPU; on two RTX 2060 it
-  decodes as fast as Strata and 20-27 % faster than upstream, but prefills long prompts slower than both
+  decodes as fast as Strata and 20-27 % faster than upstream, but prefills a 27k prompt slower than both
   ([comparison](docs/benchmarks/README.md#against-other-engines-two-gpus), 2026-12-12)
 
 ## Status

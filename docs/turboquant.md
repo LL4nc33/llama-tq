@@ -42,6 +42,8 @@ End to end (`llama-bench -d 4096 -n 64`, Qwen3.5-0.8B, 3 threads): `q8_0` 20.6 t
 `ktq{2,3,4}_3s`/`vtq{2,3,4}_2s` 10.6-11.0 → 14.4-14.8. The rest of the gap to `q8_0` is mostly the encoder: a token
 writes 4 K and 4 V blocks per attention layer here.
 
+The codebook and trellis types run on Vulkan as well; which kernels and how fast: [vulkan.md](vulkan.md).
+
 ## Recommendation
 
 Accuracy first, then speed, then memory. KL divergence (KLD) measures how far the model's next-token probabilities move
@@ -288,7 +290,7 @@ Same Viterbi backbone as v2, plus 4 fp16 outliers per block (largest absolute V 
 | `vtq3_3` | 113 | 3 | 4.0 | 64 B |
 | `vtq4_3` | 114 | 4 | 5.0 | 80 B |
 
-`vtq3_v8` (enum 58, 3.625 bpw) is a trellis 3-bit variant with two fp16 outliers per block. Decode kernels as for the v2
+`vtq3_v8` (enum 116, 3.625 bpw) is a trellis 3-bit variant with two fp16 outliers per block. Decode kernels as for the v2
 types; their April 2026 perplexity numbers were taken with V staged in f16 during prefill; not re-measured. Before 2026-10-12 the CUDA encoder did not store the outliers of `vtq*_3` / `vtq3_v8`, so
 earlier CUDA results for these types are without them.
 

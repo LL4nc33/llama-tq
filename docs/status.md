@@ -118,7 +118,7 @@ that are not in the training data, partly asked in phrasings never trained ([fin
 - [ ] Not tested on AMD GPUs.
 - [ ] Not tested on Intel GPUs.
 - [x] Tested in real use: Qwen4-35B-A3B on two RTX 2060 (`-sm layer`, 64k context) with a coding agent (9 of 9 runs
-  green) and the app benchmark (0.965, CUDA 0.962; at temperature 0 single apps differ both ways). Perplexity matches
+  green) and the app benchmark (0.965, CUDA 0.962, thinking off; at temperature 0 single apps differ both ways). Perplexity matches
   CUDA (6.0894 and 6.0892) since 2026-12-11: before, an asynchronous Vulkan copy read the result of a CPU split after
   the next ubatch had overwritten it, when one decode call held several ubatches.
 

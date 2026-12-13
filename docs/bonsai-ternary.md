@@ -90,8 +90,8 @@ results of the row-parallel matmuls are summed across the GPUs twice per layer.
 
 Without peer access or NCCL that sum goes through mapped pinned host memory: each GPU writes its part,
 raises a flag and adds the other part once its flag is up, without a host thread
-(`GGML_CUDA_HOST_ALLREDUCE=0` disables it). `GGML_CUDA_HOST_ALLREDUCE_BF16=1` sends the parts as bf16, half
-the traffic; every GPU then adds the rounded parts of all GPUs, so they stay identical.
+(`GGML_CUDA_HOST_ALLREDUCE=0` disables it). The parts go as bf16 by default, half
+the traffic (`GGML_CUDA_HOST_ALLREDUCE_BF16=0` sends f32); every GPU then adds the rounded parts of all GPUs, so they stay identical.
 
 ```sh
 GGML_CUDA_HOST_ALLREDUCE_BF16=1 llama-server -m Ternary-Bonsai-2-27B-PTQ1_0.gguf \

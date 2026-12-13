@@ -1,6 +1,6 @@
 # Models and tested setups
 
-Models we run on this fork, with the command we use on 2× RTX 2060 12 GB (Turing, no P2P) and what that command
+Models run on this fork, with the command used on 2× RTX 2060 12 GB (Turing, no P2P) and what that command
 reaches. The `PQ2_0` / `PTQ1_0` ternary files load only here; Kolibri-1 loads here as `kolibri1` (upstream llama.cpp
 names the architecture `bienenelfe1` since 2026-12-10, which this fork does not load yet). Comparisons across GPUs and KV types are on the
 [benchmarks page](benchmarks/README.md); which KV type to pick: [turboquant.md](turboquant.md#recommendation).
@@ -176,7 +176,7 @@ Decode (2026-10-04): 47 t/s short, 22 t/s at 40k. Prefill 650 t/s short, 416 t/s
 ## Qwen3-Coder-Next (`UD-TQ1_0`)
 
 The Qwen3-Next coding model with ternary weights (`TQ1_0`, about 1.7 bits) fits completely into 24 GB. Tool
-calls stay valid JSON in our tests. Source:
+calls stay valid JSON in the tests. Source:
 [unsloth/Qwen3-Coder-Next-GGUF](https://huggingface.co/unsloth/Qwen3-Coder-Next-GGUF).
 
 ```bash

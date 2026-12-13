@@ -14,9 +14,9 @@
 #   ./run_gate.sh --profile smoke --server-url http://localhost:8080 \
 #                 --model-tag qwen35-0.8b-q8
 #
-# Constraints (see README.md / project memory):
-#   - Never point --server-url at the live deploy on localhost:8080.
-#   - Never run two gates in parallel on the same test-rig host.
+# Constraints (see README.md):
+#   - Never point --server-url at a server that is in use.
+#   - Never run two gates in parallel on the same GPUs.
 #   - cache_prompt is forced false inside pred_llama.py — do not weaken.
 set -euo pipefail
 

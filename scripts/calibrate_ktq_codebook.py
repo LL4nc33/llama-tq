@@ -30,8 +30,8 @@ Two operating modes:
        the raw samples for the *most* faithful codebook.
 
 Output: a C header `ggml/include/ggml-common-codebook-override.h` defining
-`PQ_CODEBOOK_*BIT_CALIBRATED`. Include path is opt-in via the CMake flag
-`-DPQ_CODEBOOK_USE_CALIBRATED=ON` (see docs/calibrating-ktq.md).
+`PQ_CODEBOOK_*BIT_CALIBRATED`. The switch that would include it (a CMake option) is planned and not yet wired into
+the build, see docs/calibrating-ktq.md.
 
 Usage:
     # Pure synthetic, theoretical Beta(15.5, 15.5)
@@ -44,7 +44,7 @@ Usage:
         --mode synthetic --alpha 12.0 --bits 2 3 4 \
         --output ggml/include/ggml-common-codebook-override.h
 
-    # From extracted V samples (re-uses extract_v_samples.py output)
+    # From V samples extracted from a model's KV cache
     python3 scripts/calibrate_ktq_codebook.py \
         --mode samples --samples vcache-qwen35-27b.bin --head-dim 128 \
         --bits 2 3 4 \
@@ -227,7 +227,7 @@ def emit_header(
     for k, v in meta.items():
         lines.append(f"// {k}: {v}")
     lines.append("//")
-    lines.append("// To activate, build with `-DPQ_CODEBOOK_USE_CALIBRATED=ON`.")
+    lines.append("// The build switch that includes this header is planned, not yet wired in.")
     lines.append("// See docs/calibrating-ktq.md for details.")
     lines.append("")
     lines.append("#ifndef PQ_CODEBOOK_OVERRIDE_H")

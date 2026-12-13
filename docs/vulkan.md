@@ -98,7 +98,7 @@ JOBS=8 ./scripts/build-vulkan.sh llama-server
 ## Running
 
 Vulkan binaries auto-detect available devices on startup. With LunarG SDK
-and the modern shaderc, expect a Turing device line like:
+and the modern shaderc, expect a Turing device line like (the fields differ between versions):
 
 ```
 ggml_vulkan: 0 = NVIDIA GeForce RTX 2060 (NVIDIA) | uma: 0 | fp16: 1 | bf16: 1 | warp size: 32 | shared memory: 49152 | int dot: 1 | matrix cores: NV_coopmat2

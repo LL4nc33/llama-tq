@@ -280,7 +280,7 @@
   pass over the weights (it read them once per sequence), the gated delta net writes its new state straight into the
   recurrent cache (the graph copied it there afterwards, 3 MB per sequence and layer for Qwen3.8), and states that stay
   in their cells are read where they are instead of being gathered first. The two state changes give bit-identical
-  results. Two RTX 2060, 4 parallel requests: OidaNice-Next TQ1 105.8 -> 127.8 t/s (upstream 114.8), Qwen3.8-27B
+  results. Two RTX 2060, 4 parallel requests: a TQ1_0 MoE model 105.8 -> 127.8 t/s (upstream 114.8), Qwen3.8-27B
   Q4_K_M layer split 36.9 -> 44.4 (upstream 41.9), -sm tensor 54.0 -> 62.0; MTP -sm tensor +2-4 %.
 - **Turing: rms_norm reads rows as float4 (32 % faster), small matrices stay on MMVQ up to 5 columns, Stream-K
   launches no more blocks than there is work, snapshot copies are 2D copies.** Qwen3-Coder-30B-A3B, 4 parallel

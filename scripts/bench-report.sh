@@ -2,11 +2,11 @@
 # Benchmark report for llama-tq: detects the system, runs a short fixed llama-bench set on every backend it finds
 # (CUDA, Vulkan, CPU) and prints a Markdown block to paste into a "Benchmark report" issue on GitHub.
 #
-#   scripts/bench-report.sh                      # llama-bench from PATH, ./build/bin or next to this script
+#   scripts/bench-report.sh                      # llama-bench from PATH, ./build*/bin or next to this script
 #   scripts/bench-report.sh -b path/to/bin       # the directory that holds llama-bench
 #
-# Options: -b DIR (llama-bench directory), -t N (CPU threads, default: all), --cpu-only, --no-cpu,
-#          --small-only (skip the 4B model), --detect-only (system block only, no downloads, no runs).
+# Options: -b DIR (llama-bench directory), -t N (CPU threads, default: llama-bench's), --cpu-only, --no-cpu,
+#          --small-only (skip the 4B model), --detect-only (system block only, no downloads, no runs), -h.
 # The two models (about 3.3 GB together) are downloaded once into ${XDG_CACHE_HOME:-~/.cache}/llama-tq-bench, or
 # into $LLAMA_TQ_BENCH_DIR. The report holds no host name, user name or path.
 set -u
@@ -24,7 +24,7 @@ while [ $# -gt 0 ]; do
         --no-cpu) CPU=0 ;;
         --small-only) MEDIUM=0 ;;
         --detect-only) DETECT_ONLY=1 ;;
-        -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
     shift

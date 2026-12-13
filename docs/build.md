@@ -18,7 +18,8 @@ or newer. The CPU code of every archive is built for several CPU generations and
 v2026.10.19 had it built for the build machine only and stop with an illegal instruction on CPUs without AVX-512 (most
 desktop CPUs, all AMD Ryzen before Zen 4). Releases up to v2026.10.06 had a single CUDA archive that also needed
 `libnccl.so.2` and had to be started from its own directory. `--version`, the server log and the server's `/props` report the release version; the web
-interface is named llama-tq and has an About page with version, source links and license.
+interface (upstream's Llama Chat in llama-tq's own, experimental look) shows the name llama-tq and has an About page
+with version, source links and license.
 
 ## Building from source
 

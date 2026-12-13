@@ -1,10 +1,10 @@
 # Full profile — release-gate run.
-# PLACEHOLDER skeleton. Not wired to run_gate.sh yet (vendor RULER + LongBench first).
+# Not wired to run_gate.sh yet.
 name: full
 description: >
   Release gate. RULER 13 tasks × 6 lengths × n=200, plus LongBench EN.
-  ~3.2 h on Qwen3.6-35B-A3B (test-rig). NEVER schedule in parallel with
-  another bench (see feedback_no_parallel_bench).
+  ~3.2 h on Qwen3.6-35B-A3B (two RTX 2060). Never run it in parallel with
+  another benchmark on the same GPUs.
 
 ruler:
   tasks:

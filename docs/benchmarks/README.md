@@ -1,7 +1,7 @@
 # Benchmarks
 
 Decode, prefill and speculative decoding speed per GPU and KV type (2026-10-09 to 2026-12-12, the date is given per
-table; most RTX 2060 tables are from the tree of 2026-10-29, the cloud GPU rows from 2026-10-09 to 2026-10-16). Accuracy,
+table; most RTX 2060 tables are from the tree of 2026-10-29, the cloud GPU rows from 2026-10-09 to 2026-10-16 and 2026-11-01). Accuracy,
 fine-tuning and per-model setups each have their own page (links at the end), so every number lives in one place. The own
 RTX 2060 numbers are measured in a virtual machine with GPU passthrough on Proxmox; passthrough can shift PCIe transfers
 and latencies a little, which matters most for the tensor split without P2P. Older logs are in [history/](history/); their numbers
@@ -421,7 +421,7 @@ text, llama-tq with `LLAMA_MTP_DECAY=1.0`), upstream → llama-tq:
 
 The lead at 32k holds (+9 to +40 %), but it is smaller than on the RTX 2060. On the RTX 5090 llama-tq is ahead everywhere
 (prefill up to +17 %, MTP +26 to +31 %). Prefill is up to 3.6 % behind upstream on the larger models of the RTX 3090,
-and MTP on code and rewrites up to 5 % there.
+and MTP on code and rewrites up to 5.4 % there.
 
 Reproduce: [scripts/eval](../../scripts/eval/README.md#against-upstream-two-gpus).
 
@@ -431,7 +431,7 @@ Qwen4-35B-A3B on 2× RTX 2060 12 GB (no peer-to-peer, PCIe 3.0 x16 and x4), Ryze
 machine with GPU passthrough, 2026-12-12.
 Every engine reads the same model files: unsloth's `Qwen4-35B-A3B-UD-IQ4_XS` GGUF (32.0 GB, two shards; Strata reads
 them with `--gguf-dir` and writes its own prepared copy, in which it rounds 302 small tensors to bf16). Builds:
-upstream llama.cpp 8417ce4bcc (2026-12-12), llama-tq (release branch of 2026-12-12), Strata Terminal 0.1.78 with its
+upstream llama.cpp 8417ce4bcc (2026-12-12) and llama-tq (release branch of 2026-12-12), both built with CUDA, Strata Terminal 0.1.78 with its
 CUDA 13 engine 0.1.77. Basalt is not in the table: the version tried is built for Blackwell GPUs (CUDA 13, `sm_120`)
 and did not run on the RTX 2060.
 

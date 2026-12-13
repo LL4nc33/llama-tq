@@ -78,7 +78,7 @@ cmake --build build
 
 With that switch, `ggml/src/ggml-quants.c` would include the override header and use `PQ_CODEBOOK_*BIT_CALIBRATED`
 instead of the shipped constants, and the CUDA constants `PQ_CUDA_CB_*BIT` would follow
-(`ggml/src/ggml-cuda/turboquant.cuh`). Neither part exists yet.
+(`ggml/src/ggml-cuda/turboquant.cuh`). Neither the override include nor the CMake switch exists yet.
 
 ## Validating the Result
 

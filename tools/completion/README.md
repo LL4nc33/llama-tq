@@ -134,12 +134,15 @@ llama-completion.exe -m models\gemma-1.1-7b-it.Q4_K_M.gguf --ignore-eos -n -1
 | `-kvo, --kv-offload, -nkvo, --no-kv-offload` | whether to enable KV cache offloading (default: enabled)<br/>(env: LLAMA_ARG_KV_OFFLOAD) |
 | `--repack, -nr, --no-repack` | whether to enable weight repacking (default: enabled)<br/>(env: LLAMA_ARG_REPACK) |
 | `--no-host` | bypass host buffer allowing extra buffers to be used<br/>(env: LLAMA_ARG_NO_HOST) |
-| `-ctk, --cache-type-k TYPE` | KV cache data type for K<br/>allowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1<br/>(default: f16)<br/>(env: LLAMA_ARG_CACHE_TYPE_K) |
-| `-ctv, --cache-type-v TYPE` | KV cache data type for V<br/>allowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1<br/>(default: f16)<br/>(env: LLAMA_ARG_CACHE_TYPE_V) |
+| `-ctk, --cache-type-k TYPE` | KV cache data type for K<br/>allowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1, ktq1_1, ktq2_1, ktq3_1, ktq4_1, vtq1_1, vtq2_1, vtq3_1, vtq4_1, vtq2_2, vtq3_2, vtq4_2, vtq2_2s, vtq3_2s, vtq4_2s, vtq2_3, vtq3_3, vtq4_3, vtq3_v8, ktq2_3s, ktq3_3s, ktq4_3s<br/>TurboQuant: ktq2, ktq3, ktq4 = ktq*_3s (trellis + 4 outliers, most accurate), ktq1 = ktq1_1;<br/>ktq*_1 = Hadamard rotation + codebook (faster decode and first prompt)<br/>(default: f16)<br/>(env: LLAMA_ARG_CACHE_TYPE_K) |
+| `-ctv, --cache-type-v TYPE` | KV cache data type for V<br/>allowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1, ktq1_1, ktq2_1, ktq3_1, ktq4_1, vtq1_1, vtq2_1, vtq3_1, vtq4_1, vtq2_2, vtq3_2, vtq4_2, vtq2_2s, vtq3_2s, vtq4_2s, vtq2_3, vtq3_3, vtq4_3, vtq3_v8, ktq2_3s, ktq3_3s, ktq4_3s<br/>TurboQuant: vtq2, vtq3, vtq4 = vtq*_2s (trellis, 12 state bits, lower error than *_1), vtq1 = vtq1_1;<br/>vtq*_1 = Hadamard rotation + codebook (faster decode and first prompt);<br/>vtq*_2, vtq*_3, vtq3_v8 = trellis, 16 state bits (slow first prompt)<br/>(default: f16)<br/>(env: LLAMA_ARG_CACHE_TYPE_V) |
+| `-ctks, --cache-type-k-swa TYPE` | KV cache data type for K on sliding-window-attention layers<br/>(default: inherit --cache-type-k). Keep this higher-precision (e.g. f16)<br/>than the base type: SWA layers (head_dim=256 outliers) lose coherence<br/>under low-bit KV quant, while only the few global layers are 256k-deep.<br/>allowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1, ktq1_1, ktq2_1, ktq3_1, ktq4_1, vtq1_1, vtq2_1, vtq3_1, vtq4_1, vtq2_2, vtq3_2, vtq4_2, vtq2_2s, vtq3_2s, vtq4_2s, vtq2_3, vtq3_3, vtq4_3, vtq3_v8, ktq2_3s, ktq3_3s, ktq4_3s<br/>(env: LLAMA_ARG_CACHE_TYPE_K_SWA) |
+| `-ctvs, --cache-type-v-swa TYPE` | KV cache data type for V on sliding-window-attention layers<br/>(default: inherit --cache-type-v). See --cache-type-k-swa.<br/>allowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1, ktq1_1, ktq2_1, ktq3_1, ktq4_1, vtq1_1, vtq2_1, vtq3_1, vtq4_1, vtq2_2, vtq3_2, vtq4_2, vtq2_2s, vtq3_2s, vtq4_2s, vtq2_3, vtq3_3, vtq4_3, vtq3_v8, ktq2_3s, ktq3_3s, ktq4_3s<br/>(env: LLAMA_ARG_CACHE_TYPE_V_SWA) |
 | `-dt, --defrag-thold N` | KV cache defragmentation threshold (DEPRECATED)<br/>(env: LLAMA_ARG_DEFRAG_THOLD) |
 | `-np, --parallel N` | number of parallel sequences to decode (default: 1)<br/>(env: LLAMA_ARG_N_PARALLEL) |
 | `--mlock` | force system to keep model in RAM rather than swapping or compressing<br/>(env: LLAMA_ARG_MLOCK) |
 | `--mmap, --no-mmap` | whether to memory-map model. (if mmap disabled, slower load but may reduce pageouts if not using mlock) (default: enabled)<br/>(env: LLAMA_ARG_MMAP) |
+| `--mmap-huge` | use 2MB huge pages for mmap (Linux only, requires HugeTLB pool or transparent huge pages). reduces TLB pressure on large models. (default: disabled)<br/>(env: LLAMA_ARG_MMAP_HUGE) |
 | `-dio, --direct-io, -ndio, --no-direct-io` | use DirectIO if available. (default: disabled)<br/>(env: LLAMA_ARG_DIO) |
 | `--numa TYPE` | attempt optimizations that help on some NUMA systems<br/>- distribute: spread execution evenly over all nodes<br/>- isolate: only spawn threads on CPUs on the node that execution started on<br/>- numactl: use the CPU map provided by numactl<br/>if run without this previously, it is recommended to drop the system page cache before using this<br/>see https://github.com/ggml-org/llama.cpp/issues/1437<br/>(env: LLAMA_ARG_NUMA) |
 | `-dev, --device <dev1,dev2,..>` | comma-separated list of devices to use for offloading (none = don't offload)<br/>use --list-devices to see a list of available devices<br/>(env: LLAMA_ARG_DEVICE) |
@@ -147,6 +150,8 @@ llama-completion.exe -m models\gemma-1.1-7b-it.Q4_K_M.gguf --ignore-eos -n -1
 | `-ot, --override-tensor <tensor name pattern>=<buffer type>,...` | override tensor buffer type<br/>(env: LLAMA_ARG_OVERRIDE_TENSOR) |
 | `-cmoe, --cpu-moe` | keep all Mixture of Experts (MoE) weights in the CPU<br/>(env: LLAMA_ARG_CPU_MOE) |
 | `-ncmoe, --n-cpu-moe N` | keep the Mixture of Experts (MoE) weights of the first N layers in the CPU<br/>(env: LLAMA_ARG_N_CPU_MOE) |
+| `--moe-pin-experts` | register MoE expert weight pages as pinned host memory (cudaHostRegister) to enable async PCIe DMA. Linux+CUDA only. Best-effort: warns and continues if registration fails.<br/>(env: LLAMA_ARG_MOE_PIN_EXPERTS) |
+| `--tensor-read-lazy MODE` | on-demand reading of certain tensors, for example per-layer embeddings (default: auto)<br/>- on: read the rows of such tensors from disk on demand instead of keeping them resident (requires mmap)<br/>- auto: on, but only for tensors larger than 4 GiB<br/>- off: always keep them resident<br/>(env: LLAMA_ARG_TENSOR_READ_LAZY) |
 | `-ngl, --gpu-layers, --n-gpu-layers N` | max. number of layers to store in VRAM, either an exact number, 'auto', or 'all' (default: auto)<br/>(env: LLAMA_ARG_N_GPU_LAYERS) |
 | `-sm, --split-mode {none,layer,row,tensor}` | how to split the model across multiple GPUs, one of:<br/>- none: use one GPU only<br/>- layer (default): split layers and KV across GPUs (pipelined)<br/>- row: split weight across GPUs by rows (parallelized)<br/>- tensor: split weights and KV across GPUs (parallelized, EXPERIMENTAL)<br/>(env: LLAMA_ARG_SPLIT_MODE) |
 | `-ts, --tensor-split N0,N1,N2,...` | fraction of the model to offload to each GPU, comma-separated list of proportions, e.g. 3,1<br/>(env: LLAMA_ARG_TENSOR_SPLIT) |
@@ -166,6 +171,7 @@ llama-completion.exe -m models\gemma-1.1-7b-it.Q4_K_M.gguf --ignore-eos -n -1
 | `-mu, --model-url MODEL_URL` | model download url (default: unused)<br/>(env: LLAMA_ARG_MODEL_URL) |
 | `-dr, --docker-repo [<repo>/]<model>[:quant]` | Docker Hub model repository. repo is optional, default to ai/. quant is optional, default to :latest.<br/>example: gemma3<br/>(default: unused)<br/>(env: LLAMA_ARG_DOCKER_REPO) |
 | `-hf, -hfr, --hf-repo <user>/<model>[:quant]` | Hugging Face model repository; quant is optional, case-insensitive, default to Q4_K_M, or falls back to the first file in the repo if Q4_K_M doesn't exist.<br/>mmproj is also downloaded automatically if available. to disable, add --no-mmproj<br/>example: ggml-org/GLM-4.7-Flash-GGUF:Q4_K_M<br/>(default: unused)<br/>(env: LLAMA_ARG_HF_REPO) |
+| `-hfd, -hfrd, --hf-repo-draft <user>/<model>[:quant]` | Same as --hf-repo, but for the draft model (default: unused)<br/>(env: LLAMA_ARG_HFD_REPO) |
 | `-hff, --hf-file FILE` | Hugging Face model file. If specified, it will override the quant in --hf-repo (default: unused)<br/>(env: LLAMA_ARG_HF_FILE) |
 | `-hfv, -hfrv, --hf-repo-v <user>/<model>[:quant]` | Hugging Face model repository for the vocoder model (default: unused)<br/>(env: LLAMA_ARG_HF_REPO_V) |
 | `-hffv, --hf-file-v FILE` | Hugging Face model file for the vocoder model (default: unused)<br/>(env: LLAMA_ARG_HF_FILE_V) |
@@ -176,10 +182,10 @@ llama-completion.exe -m models\gemma-1.1-7b-it.Q4_K_M.gguf --ignore-eos -n -1
 | `-v, --verbose, --log-verbose` | Set verbosity level to infinity (i.e. log all messages, useful for debugging) |
 | `--offline` | Offline mode: forces use of cache, prevents network access<br/>(env: LLAMA_OFFLINE) |
 | `-lv, --verbosity, --log-verbosity N` | Set the verbosity threshold. Messages with a higher verbosity will be ignored. Values:<br/> - 0: generic output<br/> - 1: error<br/> - 2: warning<br/> - 3: info<br/> - 4: debug<br/>(default: 3)<br/><br/>(env: LLAMA_LOG_VERBOSITY) |
-| `--log-prefix, --no-log-prefix` | Enable prefix in log messages<br/>(env: LLAMA_ARG_LOG_PREFIX) |
-| `--log-timestamps, --no-log-timestamps` | Enable timestamps in log messages<br/>(env: LLAMA_ARG_LOG_TIMESTAMPS) |
-| `--spec-draft-type-k, -ctkd, --cache-type-k-draft TYPE` | KV cache data type for K for the draft model<br/>allowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1<br/>(default: f16)<br/>(env: LLAMA_ARG_SPEC_DRAFT_CACHE_TYPE_K) |
-| `--spec-draft-type-v, -ctvd, --cache-type-v-draft TYPE` | KV cache data type for V for the draft model<br/>allowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1<br/>(default: f16)<br/>(env: LLAMA_ARG_SPEC_DRAFT_CACHE_TYPE_V) |
+| `--log-prefix` | Enable prefix in log messages<br/>(env: LLAMA_LOG_PREFIX) |
+| `--log-timestamps` | Enable timestamps in log messages<br/>(env: LLAMA_LOG_TIMESTAMPS) |
+| `-ctkd, --cache-type-k-draft TYPE` | KV cache data type for K for the draft model<br/>allowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1, ktq1_1, ktq2_1, ktq3_1, ktq4_1, vtq1_1, vtq2_1, vtq3_1, vtq4_1, vtq2_2, vtq3_2, vtq4_2, vtq2_2s, vtq3_2s, vtq4_2s, vtq2_3, vtq3_3, vtq4_3, vtq3_v8, ktq2_3s, ktq3_3s, ktq4_3s<br/>(default: f16)<br/>(env: LLAMA_ARG_CACHE_TYPE_K_DRAFT) |
+| `-ctvd, --cache-type-v-draft TYPE` | KV cache data type for V for the draft model<br/>allowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1, ktq1_1, ktq2_1, ktq3_1, ktq4_1, vtq1_1, vtq2_1, vtq3_1, vtq4_1, vtq2_2, vtq3_2, vtq4_2, vtq2_2s, vtq3_2s, vtq4_2s, vtq2_3, vtq3_3, vtq4_3, vtq3_v8, ktq2_3s, ktq3_3s, ktq4_3s<br/>(default: f16)<br/>(env: LLAMA_ARG_CACHE_TYPE_V_DRAFT) |
 
 
 ### Sampling params
@@ -190,6 +196,7 @@ llama-completion.exe -m models\gemma-1.1-7b-it.Q4_K_M.gguf --ignore-eos -n -1
 | `-s, --seed SEED` | RNG seed (default: -1, use random seed for -1) |
 | `--sampler-seq, --sampling-seq SEQUENCE` | simplified sequence for samplers that will be used (default: edskypmxt) |
 | `--ignore-eos` | ignore end of stream token and continue generating (implies --logit-bias EOS-inf) |
+| `--suppress-scripts LIST` | never generate characters of these scripts, for models that drift into them in other languages: a comma-separated<br/>list of cjk, cyrillic, greek, hebrew, arabic, thai, indic (the server takes "suppress_scripts" per request as well)<br/>(env: LLAMA_ARG_SUPPRESS_SCRIPTS) |
 | `--temp, --temperature N` | temperature (default: 0.80) |
 | `--top-k N` | top-k sampling (default: 40, 0 = disabled)<br/>(env: LLAMA_ARG_TOP_K) |
 | `--top-p N` | top-p sampling (default: 0.95, 1.0 = disabled) |
@@ -249,6 +256,21 @@ llama-completion.exe -m models\gemma-1.1-7b-it.Q4_K_M.gguf --ignore-eos -n -1
 | `--warmup, --no-warmup` | whether to perform warmup with an empty run (default: enabled) |
 | `-gan, --grp-attn-n N` | group-attention factor (default: 1)<br/>(env: LLAMA_ARG_GRP_ATTN_N) |
 | `-gaw, --grp-attn-w N` | group-attention width (default: 512)<br/>(env: LLAMA_ARG_GRP_ATTN_W) |
+| `--tq-protect-layers N` | TurboQuant boundary layer protection: use q8_0 for first/last N layers<br/>(default: 0, recommended: 2)<br/>(env: LLAMA_ARG_TQ_PROTECT_LAYERS) |
+| `--tq-protect-sinks N` | TurboQuant attention-sink protection (StreamingLLM): when N>0, force layer-0 V-cache to f16<br/>to preserve sink tokens that carry outsized attention weight on long contexts<br/>(default: 0, recommended: 4)<br/>(env: LLAMA_ARG_TQ_PROTECT_SINKS) |
+| `--tq-profile-heads N` | TurboQuant: profile the first N decode calls and dump per-head V-cache<br/>variance/kurtosis as JSON to tq-profile-heads-<PID>.json (0 = disabled, no runtime cost)<br/>(default: 0)<br/>(env: LLAMA_ARG_TQ_PROFILE_HEADS) |
+| `--tq-deferred-k` | stage K in f16 during prefill and quantize it at the first decode step.<br/>On by default for KTQ types; llama-perplexity turns it off so that it scores<br/>the quantized cache - pass this flag there to keep the f16 staging<br/>(env: LLAMA_ARG_TQ_DEFERRED_K) |
+| `--tq-deferred-v` | defer V quantization: stage V-writes as f16 during prefill, bulk-convert at<br/>prefill->decode transition, so the prompt is encoded in one pass (each decoded token<br/>still runs the trellis encoder).<br/>On by default for trellis VTQ types; llama-perplexity turns it off so that it<br/>scores the quantized cache - pass this flag there to keep the f16 staging<br/>(env: LLAMA_ARG_TQ_DEFERRED_V) |
+| `--no-tq-deferred-k` | disable deferred K staging even for KTQ types. Saves the f16 staging<br/>buffer (~n_embd_k_gqa * kv_size * 2 bytes per layer); the prompt is then quantized<br/>as it is written (as in the accuracy tables). Useful for fitting full ctx on small-VRAM GPUs.<br/>(env: LLAMA_ARG_NO_TQ_DEFERRED_K) |
+| `--no-tq-deferred-v` | disable deferred V staging even for the trellis types (vtq*_2, vtq*_2s,<br/>vtq*_3, vtq3_v8). Saves the f16 staging buffer (~n_embd_v_gqa * kv_size * 2 bytes<br/>per layer); the prompt is then encoded per ubatch as it is written. Useful for<br/>fitting full ctx on small-VRAM GPUs.<br/>(env: LLAMA_ARG_NO_TQ_DEFERRED_V) |
+| `--tq-mixed-v` | TurboQuant: enable per-layer mixed-precision V-cache (opt-in).<br/>Without this flag, --tq-v-profile / --tq-v-strategy / --tq-v-override are ignored<br/>and --cache-type-v is used uniformly across all layers (default: off).<br/>(env: LLAMA_ARG_TQ_MIXED_V) |
+| `--tq-v-profile FNAME` | mixed V-cache: load per-head variance profile JSON (from --tq-profile-heads run)<br/>to auto-select per-layer V-cache precision |
+| `--tq-v-strategy NAME` | mixed V-cache: selection heuristic: top-n:N \| ratio:X \| kurt:Y \| mixed \| auto \| manual<br/>(default: mixed = ratio>=3.0 OR kurt>=500) |
+| `--tq-v-base TYPE` | mixed V-cache: base V-cache type for normal layers (default: vtq3_2) |
+| `--tq-v-high TYPE` | mixed V-cache: high-precision V-cache type for heavy-tail layers (default: vtq4_2) |
+| `--tq-v-low TYPE` | mixed V-cache: low-precision V-cache type for calm layers (default: vtq2_2) |
+| `--tq-v-override SPEC` | mixed V-cache: manual per-layer override, e.g. '0-1:vtq4_2,13:vtq4_2,*:vtq3_2' |
+| `--tq-v-budget-bpw FLOAT` | mixed V-cache: memory budget constraint in bits/weight (downgrade worst upgrades until avg <= budget, 0 = disabled) |
 | `--jinja, --no-jinja` | whether to use jinja template engine for chat (default: disabled)<br/>(env: LLAMA_ARG_JINJA) |
 | `--reasoning-format FORMAT` | controls whether thought tags are allowed and/or extracted from the response, and in which format they're returned; one of:<br/>- none: leaves thoughts unparsed in `message.content`<br/>- deepseek: puts thoughts in `message.reasoning_content`<br/>- deepseek-legacy: keeps `<think>` tags in `message.content` while also populating `message.reasoning_content`<br/>(default: auto)<br/>(env: LLAMA_ARG_THINK) |
 | `-rea, --reasoning [on\|off\|auto]` | Use reasoning/thinking in the chat ('on', 'off', or 'auto', default: 'auto' (detect from template))<br/>(env: LLAMA_ARG_REASONING) |

@@ -12,6 +12,6 @@ known issues in [ROADMAP.md](../../ROADMAP.md).
 | Ternary weights | `PTQ1_0` (ternary, 1.75 bpw) and `PQ2_0` (2-bit, 2.125 bpw) group-128 types with Hadamard-rotated activations, CUDA mat-vec / MMQ kernels, fast Walsh-Hadamard transform. | `ggml/`, `src/llama-quant.cpp` | [models.md](../models.md) |
 | Qwen3.8 family | Qwen3.8 and Qwen3.8-Flash-Next (`qwen4exp`): per-layer n-gram embeddings, hyper-connections, compressed-attention indexer with sparse flash attention. Faster Gated DeltaNet kernels for hybrid Qwen3.5 / 3.8. | `src/models/qwen4exp.cpp`, `src/models/qwen35.cpp`, `ggml/src/ggml-cuda/` | [models.md](../models.md) |
 | MoE LoRA fine-tuning | LoRA on `ffn_*_exps` of quantised MoE models: `MUL_MAT_ID` backward, adapter save as `.lora.gguf`, `--train-skip-regex`. | `ggml/src/ggml.c`, `examples/training/` | [finetune.md](../finetune.md) |
-| Vulkan (experimental) | Turing tunings; a KTQ/VTQ port is planned. | `ggml/src/ggml-vulkan/` | [vulkan.md](../vulkan.md) |
+| Vulkan (experimental) | Turing tunings; the KTQ/VTQ KV cache types run on Vulkan. | `ggml/src/ggml-vulkan/` | [vulkan.md](../vulkan.md) |
 
-Upstream fixes are cherry-picked case by case; see [upstream-integration.md](upstream-integration.md).
+Upstream changes taken into the fork are logged in [upstream-integration.md](upstream-integration.md).

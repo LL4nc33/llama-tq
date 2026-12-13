@@ -1,28 +1,31 @@
-# RULER + LongBench Harness — Skeleton
+# RULER + LongBench Harness
 
-This directory will contain the long-context evaluation harness for the
-llama-tq fork: synthetic RULER tasks (primary) and real LongBench tasks
-(secondary), driven through the llama-server `/completion` endpoint.
+This directory holds the long-context evaluation harness of llama-tq: synthetic RULER tasks (primary) and real
+LongBench tasks (secondary), driven through the llama-server `/completion` endpoint.
 
-**Status: experimental harness.** End-to-end wiring works against a locally-spun
-llama-server, but scoring uses a placeholder substring metric. The real
-RULER + LongBench scorers are vendored later — see
-[`vendor/VENDOR.md`](vendor/VENDOR.md) for target upstream SHAs.
+**Status: partly wired.** The RULER and LongBench sources are vendored and pinned ([`vendor/VENDOR.md`](vendor/VENDOR.md)),
+LongBench has its scorer; `score_ruler.py` still uses a placeholder substring metric, so the RULER smoke accuracy is a
+wiring check only.
 
 ## Layout
 
 ```
 bench/harness/
-├── README.md            (this file)
-├── pred_llama.py        Drives /completion, JSONL in/out
-├── score_ruler.py       Stub scorer (placeholder until vendor lands)
-├── run_smoke.sh         End-to-end smoke (niah_single_3, n=10, 4k)
+├── README.md             (this file)
+├── pred_llama.py         Drives /completion, JSONL in/out
+├── prepare_ruler.py      RULER task generation (vendored generators)
+├── prepare_longbench.py  LongBench subset preparation
+├── score_ruler.py        RULER scorer (placeholder metric)
+├── score_longbench.py    LongBench scorer
+├── run_smoke.sh          End-to-end smoke (niah_single_3, n=10, 4k)
+├── run_gate.sh           Release-gate driver
+├── v8_ppl_sweep.sh       Perplexity sweep over KV cache types
 ├── profiles/
-│   ├── smoke.yaml       Skeleton smoke profile
-│   └── full.yaml        Release-gate profile (placeholder, not wired)
-├── baselines/           Per-model baseline JSONs (empty)
+│   ├── smoke.yaml        Smoke profile
+│   └── full.yaml         Release-gate profile
+├── baselines/            Per-model baseline JSONs
 └── vendor/
-    └── VENDOR.md        Vendor TODO + target SHAs
+    └── VENDOR.md         Vendored sources and pinned SHAs
 ```
 
 ## Dependencies
@@ -30,9 +33,7 @@ bench/harness/
 - Python 3.10+ (stdlib only — `urllib`, `json`, `csv`, `argparse`)
 - A reachable `llama-server` exposing `/completion`
 
-No `pip install` required for the skeleton. Once RULER and LongBench are
-vendored, additional deps (e.g. `transformers` for tokenizer-aware length
-budgeting) will land via a `requirements.txt` next to this README.
+No `pip install` is required for the smoke run.
 
 ## Running the Smoke
 
@@ -66,12 +67,12 @@ only, not a quality signal.
 - No parallel bench runs on the same GPU — VRAM contention and thermal
   drift skew measurements.
 
-## Implementation Order
+## Implementation Order (from spec §9)
 
-1. ~~Skeleton commit (this PR)~~
-2. Vendor RULER + LongBench metrics under `vendor/`, pin SHAs
+1. ~~Skeleton~~
+2. ~~Vendor RULER + LongBench under `vendor/`, pin SHAs~~
 3. Real `prepare_ruler.py` + replace placeholder scorer
 4. Expand to 4 tasks × 3 lengths
 5. Add LongBench EN subset
 6. Capture KTQ2_1 + VTQ2_2 baseline on Qwen3.6-35B-A3B → `baselines/`
-7. Wire `run_gate.sh` and add to phase-5 PR template
+7. Wire `run_gate.sh` into the release checks

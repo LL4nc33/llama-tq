@@ -12,7 +12,7 @@ identical results, and no host thread is involved.
 | Env var | Effect |
 |---|---|
 | `GGML_CUDA_HOST_ALLREDUCE=0` | disable the host-memory allreduce |
-| `GGML_CUDA_HOST_ALLREDUCE_BF16=1` | transfer partial sums as bf16, halves link traffic |
+| `GGML_CUDA_HOST_ALLREDUCE_BF16=0` | transfer partial sums as f32 (bf16, which halves the link traffic, is the default) |
 
 ```bash
 GGML_CUDA_HOST_ALLREDUCE_BF16=1 llama-server -m ~/models/model.gguf -ngl 99 -fa on -sm tensor -c 65536

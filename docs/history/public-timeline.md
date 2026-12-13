@@ -1,6 +1,6 @@
 # Public timeline
 
-When a feature or measurement first appeared in the public repository, with the commits on the `turboquant` branch.
+When a feature or measurement first appeared in the public repository, with links to the commits in the public repository.
 
 | Date | What | Commits |
 |---|---|---|

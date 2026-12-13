@@ -103,7 +103,7 @@ adds or fixes:
   from `k_cur`/`v_cur` (`ggml_set`), so K, V and the layers below receive the gradient. The rows of
   earlier ubatches of the same window are constants: within a window the gradient is truncated at the
   ubatch boundary (with `-ub` = `-c` it is complete).
-- **Gated DeltaNet** (Qwen3.5/3.6/3.8 hybrids and similar): new op `GATED_DELTA_NET_BACK` on CPU and CUDA;
+- **Gated DeltaNet** (Qwen3.5/3.6/3.8 hybrids and similar): new op `GATED_DELTA_NET_BACK` on CPU, CUDA and Vulkan;
   the recurrent states are recomputed per segment of ~sqrt(n_tokens) tokens from checkpoints. Also `SSM_CONV` and the
   `CONCAT` of the conv state. Raw gate folding is turned off for training.
 - **Mamba layers** (Mamba, Mamba-2 and the hybrids built on them: Jamba, Granite hybrid, Nemotron-H, Falcon-H1,
@@ -146,7 +146,7 @@ gradient fix of 2026-12-09).
 This is one task (structured extraction); it shows that training works on these architectures, not how well it
 generalizes to other tasks. Most runs used CUDA, the CPU and Vulkan rows say so; rows marked RTX 5090 or RTX PRO 6000
 ran on rented cloud GPUs. Training on the CPU alone and with Vulkan reaches 100 % as well (Qwen3.5-0.8B; with Vulkan
-also Granite-4.0-H-350M, on the CPU also Qwen4-35B-A3B); Vulkan takes 1.23 to 1.8 times the time of CUDA on the same
+also Granite-4.0-H-350M, on the CPU also Qwen4-35B-A3B on the `klassen` task); Vulkan takes 1.23 to 1.8 times the time of CUDA on the same
 GPU ([known issues](#known-issues)).
 
 | Model | Setup | Time | Exact match before → after | Validation loss / accuracy |
@@ -231,7 +231,7 @@ the backward pass ran on the CPU (strided operand not supported by the CUDA kern
 the quantized weights ran as f32 SGEMM without tensor cores, and the dense labels (311 MB per window) were copied
 from host memory on every step. With these fixed (CUDA `ACC` for strided and permuted operands, `out_prod` on
 f16 tensor cores with power-of-two scaling of the gradient, labels kept on the device) the same run takes 513 s
-instead of 1585 s (3.1×). The remaining factor 2 was the data layout: windows overlapped by half (every token
+instead of 1585 s (3.1×). The remaining factor of about 1.6 was the data layout: windows overlapped by half (every token
 trained twice per epoch), while PyTorch trains each example once. Chat examples are now packed whole into
 non-overlapping windows (16 % padding), which takes 321 s, 1.2× the PyTorch time, at the same accuracy. In a step
 the GPU is busy almost all the time; 48 % of the kernel time is the quantized forward matmul (MMQ) and the f16
@@ -242,8 +242,8 @@ per-step overhead that the fixes removed had dominated (396 s before).
 **Models larger than VRAM.** Experts can stay in host memory (`-ot ...=CPU`); pass `--no-op-offload`,
 otherwise the scheduler copies every host expert the training graph uses to the GPU at once. The host
 experts then run forward and backward on the CPU (Kolibri-1 Q3_K_S, 31.5 GiB, experts of 32 of 50 layers in
-host memory: ~52 s per 256-token window). Use `--checkpoint-every` for such runs: a host reset after 2.6 hours
-of the first Kolibri run lost everything, the second run kept a resumable checkpoint every 20 windows. Serve
+host memory: ~52 s per 256-token window). Use `--checkpoint-every` for such runs: a run without checkpoints loses
+all progress when it is interrupted (here a host reset after 2.6 hours); `--checkpoint-every 20` keeps a resumable checkpoint every 20 windows. Serve
 the adapter with the same placement (`-ot` for the host experts, small `-ub`): `--lora` adds compute buffers
 that an automatic placement made without the adapter does not reserve.
 
