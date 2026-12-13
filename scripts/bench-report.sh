@@ -48,15 +48,18 @@ OS="$(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-}")"; [ -n "$OS" ] |
 OS="$OS (kernel $(uname -r | cut -d- -f1), $(uname -m))"
 VIRT="$(systemd-detect-virt 2>/dev/null || true)"; [ -n "$VIRT" ] && [ "$VIRT" != none ] && OS="$OS, virtual machine ($VIRT)"
 CPU_NAME="$(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2- | sed 's/^ *//')"
-[ -n "$CPU_NAME" ] || CPU_NAME="$(lscpu 2>/dev/null | grep -m1 'Model name' | cut -d: -f2- | sed 's/^ *//')"
-CORES="$(lscpu -p=core,socket 2>/dev/null | grep -v '^#' | sort -u | wc -l)"
+# ARM CPUs with several core types list one "Model name" per cluster
+[ -n "$CPU_NAME" ] || CPU_NAME="$(lscpu 2>/dev/null | grep 'Model name' | cut -d: -f2- | sed 's/^ *//' | awk '!seen[$0]++' | paste -sd+ | sed 's/+/ + /g')"
+TPC="$(lscpu 2>/dev/null | awk -F: '/Thread\(s\) per core/ { gsub(/ /, "", $2); print $2; exit }')"
+CORES=$(( $(nproc --all) / ${TPC:-1} ))
 CPU_DESC="$CPU_NAME ($CORES cores, $(nproc --all) threads)"
 RAM="$(awk '/MemTotal/ {printf "%.0f GiB", $2/1048576}' /proc/meminfo)"
 
 GPUS=()
 if command -v nvidia-smi >/dev/null 2>&1; then
     while IFS=, read -r name mem drv; do
-        [ -n "$name" ] && GPUS+=("$(echo "$name" | xargs), $(echo "$mem" | xargs), NVIDIA driver $(echo "$drv" | xargs)")
+        mem="$(echo "$mem" | xargs)"; [ "$mem" = "[N/A]" ] && mem="memory shared with the CPU"
+        [ -n "$name" ] && GPUS+=("$(echo "$name" | xargs), $mem, NVIDIA driver $(echo "$drv" | xargs)")
     done < <(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>/dev/null)
 fi
 if command -v vulkaninfo >/dev/null 2>&1; then
@@ -142,6 +145,7 @@ fi
 if [ -z "$BUILD" ] || [[ "$BUILD" == *unknown* ]]; then
     c="$(git -C "$HERE/.." rev-parse --short=10 HEAD 2>/dev/null)"; [ -n "$c" ] && BUILD="commit $c"
 fi
+[[ "$BUILD" == "b0 (unknown)" ]] && BUILD="unknown (built without git)"
 
 # --- report ---------------------------------------------------------------------------------------------------------
 echo "### llama-tq benchmark report"

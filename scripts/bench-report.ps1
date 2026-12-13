@@ -52,7 +52,10 @@ $smi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
 if ($smi) {
     foreach ($l in (& nvidia-smi.exe --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>$null)) {
         $p = $l.Split(",") | ForEach-Object { $_.Trim() }
-        if ($p.Count -ge 3) { $gpus += "$($p[0]), $($p[1]), NVIDIA driver $($p[2])" }
+        if ($p.Count -ge 3) {
+            $mem = if ($p[1] -eq "[N/A]") { "memory shared with the CPU" } else { $p[1] }
+            $gpus += "$($p[0]), $mem, NVIDIA driver $($p[2])"
+        }
     }
 }
 foreach ($v in (Get-CimInstance Win32_VideoController)) {
