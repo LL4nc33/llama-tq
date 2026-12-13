@@ -2,13 +2,12 @@
 
 <div align="center">
 
-<b>llama.cpp fork for consumer GPUs. CUDA, Vulkan and CPU.</b>
+![The llama-tq web UI: a coding answer, an explanation in the light theme, then an agent that fixes a failing test](docs/images/llama-tq-ui.svg)
+
+A [llama.cpp](https://github.com/ggml-org/llama.cpp) fork for consumer GPUs. CUDA, Vulkan and CPU.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/LL4nc33/llama-tq?color=brightgreen)](https://github.com/LL4nc33/llama-tq/releases)
-[![Upstream](https://img.shields.io/badge/upstream-llama.cpp-orange)](https://github.com/ggml-org/llama.cpp)
-
-![The llama-tq web UI: a coding answer, an explanation in the light theme, then an agent that fixes a failing test](docs/images/llama-tq-ui.svg)
 
 </div>
 
