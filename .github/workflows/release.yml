@@ -7,6 +7,11 @@ on:
         description: 'Create new release'
         required: true
         type: boolean
+      tag_name:
+        description: 'Tag of the release, e.g. v2026.12.12 (empty: the commit date of HEAD)'
+        required: false
+        type: string
+        default: ''
   # manual only: Actions -> Release -> Run workflow on the main branch, with "Create new release" ticked
 
 concurrency:

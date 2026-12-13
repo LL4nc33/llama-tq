@@ -14,7 +14,19 @@ runs:
       run: |
         BUILD_NUMBER="$(git rev-list --count HEAD)"
         SHORT_HASH="$(git rev-parse --short=7 HEAD)"
-        if [[ "${{ env.BRANCH_NAME }}" == "main" ]]; then
+        TAG_INPUT="${{ github.event.inputs.tag_name }}"
+        if [[ "${{ env.BRANCH_NAME }}" == "main" && -n "${TAG_INPUT}" ]]; then
+          # a tag given when the release is started, the same in every job
+          if [[ ! "${TAG_INPUT}" =~ ^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]]; then
+            echo "tag_name '${TAG_INPUT}' is not of the form vYYYY.MM.DD or vYYYY.MM.DD.N" >&2
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/${TAG_INPUT}" > /dev/null; then
+            echo "tag ${TAG_INPUT} exists already" >&2
+            exit 1
+          fi
+          echo "name=${TAG_INPUT}" >> $GITHUB_OUTPUT
+        elif [[ "${{ env.BRANCH_NAME }}" == "main" ]]; then
           # llama-tq releases: vYYYY.MM.DD from the commit date (the same in every job), .1, .2, ... for further
           # releases of the same day
           DATE="$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y.%m.%d HEAD)"
