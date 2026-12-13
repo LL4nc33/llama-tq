@@ -48,7 +48,7 @@ Start a server with the 4.6-bit KV cache:
 llama-server -m model.gguf -ngl 99 -fa on -ctk ktq4 -ctv vtq4
 ```
 
-Train a LoRA on a quantized model ([data format](docs/finetune.md)):
+Train a LoRA on a quantized model; `-o task.gguf` writes `task.lora.gguf` ([data format](docs/finetune.md)):
 
 ```sh
 llama-finetune -m model.gguf -f train.jsonl -o task.gguf -ngl 99 -c 512 --lora-train-target 'attn_(q|k|v|output)\.weight'
@@ -71,7 +71,9 @@ Qwen3-4B Q4_K_M, `q8_0` KV cache, decode at 32k context in t/s:
 | RTX 4060 Ti | 40.6 | 48.7 |
 | RTX 5090 | 140.9 | 183.2 |
 
-This is the case the fork is built for. With an f16 KV cache or a short context the speed is close to upstream. More models and GPUs: [benchmarks](docs/benchmarks/README.md).
+This is the case the fork is built for. With an f16 KV cache or a short context the speed is close to upstream.
+The RTX 2060 numbers come from the development machine (2026-10-29, upstream 3f03b17724), the other cards are rented
+cloud GPUs (2026-11-01, upstream b11866). More models and GPUs: [benchmarks](docs/benchmarks/README.md).
 
 ## Backends
 
@@ -90,6 +92,8 @@ Every feature with its test: [status](docs/status.md).
 - Vulkan decodes slower than CUDA.
 - Qwen4-35B-A3B prefills long prompts slower than current upstream.
 - Fine-tuning and the web UI look are experimental.
+- GGUFs with the architecture `bienenelfe1` (Kolibri-1, renamed upstream on 2026-12-10) do not load yet; `kolibri1`
+  GGUFs do.
 
 ## Docs
 
@@ -112,7 +116,7 @@ From your own build:
 scripts/bench-report.sh -b build/bin
 ```
 
-On Windows, from your own build:
+On Windows, from your own build (measurement runs untested, feedback welcome):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\bench-report.ps1 -BinDir build\bin\Release
