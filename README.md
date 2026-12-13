@@ -19,7 +19,6 @@
 - [Tensor split](docs/tensor-split.md) across two GPUs without P2P
 - [MTP speculative decoding](docs/speculative.md) for Qwen3.5 to 3.8 and Gemma 4
 - [Qwen4-35B-A3B](docs/models.md#qwen4-35b-a3b-qwen4exp) with up to 512k context on one 12 GB GPU
-- Web UI based on upstream's Llama Chat
 
 ## Install
 
