@@ -4,7 +4,7 @@
 
 ![The llama-tq web UI: a coding answer, an explanation in the light theme, then an agent that fixes a failing test](docs/images/llama-tq-ui.svg)
 
-A [llama.cpp](https://github.com/ggml-org/llama.cpp) fork for consumer GPUs. CUDA, Vulkan and CPU.
+Run and fine-tune models with long contexts on consumer GPUs. An accurate quantized KV cache, on CUDA, Vulkan and CPU.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/LL4nc33/llama-tq?color=brightgreen)](https://github.com/LL4nc33/llama-tq/releases)
@@ -103,4 +103,4 @@ Benchmark numbers from other GPUs are welcome. Run [bench-report.sh](scripts/ben
 [bench-report.ps1](scripts/bench-report.ps1) (Windows) and post the output as a
 [benchmark report](https://github.com/LL4nc33/llama-tq/issues/new?template=benchmark-report.yml).
 
-MIT license, like llama.cpp.
+Built on [llama.cpp](https://github.com/ggml-org/llama.cpp). MIT license.
