@@ -16,8 +16,7 @@
 
 - [TurboQuant KV cache](docs/turboquant.md) from 2.6 to 6.5 bits per value
 - [LoRA training](docs/finetune.md) directly on quantized GGUFs, MoE included
-- [Tensor split](docs/tensor-split.md) across two GPUs without P2P
-- [MTP speculative decoding](docs/speculative.md) for Qwen3.5 to 3.8 and Gemma 4
+- [Tensor split](docs/tensor-split.md) for GPUs without P2P, partial sums added on the host
 - [Qwen4-35B-A3B](docs/models.md#qwen4-35b-a3b-qwen4exp) with up to 512k context on one 12 GB GPU
 
 ## Install
@@ -73,7 +72,7 @@ Qwen3-4B Q4_K_M, `q8_0` KV cache, decode at 32k context in t/s:
 | RTX 4060 Ti | 40.6 | 48.7 |
 | RTX 5090 | 140.9 | 183.2 |
 
-More models and GPUs: [benchmarks](docs/benchmarks/README.md).
+This is the case the fork is built for. With an f16 KV cache or a short context the speed is close to upstream. More models and GPUs: [benchmarks](docs/benchmarks/README.md).
 
 ## Backends
 
