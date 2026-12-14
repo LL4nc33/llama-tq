@@ -560,6 +560,42 @@ On one card llama-tq decodes 13-14 % faster than upstream, and upstream prefills
 The Compact pack uses other weights than the two GGUF rows, so its row is not a like-for-like comparison. Between
 upstream and llama-tq the app benchmark is decided by the honesty category (one answer each).
 
+## CPU only, one machine
+
+A rented cloud machine with its GPU unused: AMD Ryzen 7 5700X (8 cores, 16 threads, 15 of them for the container),
+DDR4, 60 GB memory limit, 2026-12-14. The x64 CPU archives of llama-tq v2026.12.12, llama-tq v2026.10.31 and
+upstream b13265, Qwen4-35B-A3B UD-IQ2_XXS (21.8 GiB) and UD-IQ4_XS (29.8 GiB), `llama-bench -ngl 0 -t 8 -fa 1`. At 4k
+`-p 512 -n 128 -d 4096 -r 2`; at 32k `-p 0 -n 128 -d 32768 -r 1`, decoding only, because one fill of 32k tokens takes
+about 15 minutes on this CPU. The run cost 0.78 $ (2.7 hours at 0.209 $/h and the 52 GB download).
+
+Upstream has no TurboQuant types; their rows are compared with upstream `q8_0`. v2026.10.31 does not load
+Qwen4-35B-A3B. Change against upstream in %, negative is slower; in t/s:
+
+| Model | KV cache | Prompt (pp512 at 4k) | upstream | change | Decode (tg128 at 4k) | upstream | change | v2026.10.31 |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| IQ2_XXS | f16 / f16 | 40.90 | 63.40 | -35 % | 12.53 | 12.82 | -2 % | not supported |
+| IQ2_XXS | `q8_0` / `q8_0` | 38.38 | 60.57 | -37 % | 12.39 | 12.93 | -4 % | not supported |
+| IQ2_XXS | `ktq2_1` / `vtq2_1` | 37.26 | 60.57 | -38 % | 12.53 | 12.93 | -3 % | not supported |
+| IQ2_XXS | `ktq3` / `vtq3` | 41.19 | 60.57 | -32 % | 11.80 | 12.93 | -9 % | not supported |
+| IQ4_XS | f16 / f16 | 47.04 | 63.65 | -26 % | 10.93 | 11.15 | -2 % | not supported |
+| IQ4_XS | `q8_0` / `q8_0` | 42.48 | 59.79 | -29 % | 10.95 | 11.20 | -2 % | not supported |
+| IQ4_XS | `ktq2_1` / `vtq2_1` | 40.92 | 59.79 | -32 % | 10.89 | 11.20 | -3 % | not supported |
+| IQ4_XS | `ktq3` / `vtq3` | 46.16 | 59.79 | -23 % | 10.50 | 11.20 | -6 % | not supported |
+
+Decoding at 32k context, IQ2_XXS, in t/s:
+
+| KV cache | llama-tq | upstream | change | v2026.10.31 |
+|---|---:|---:|---:|---|
+| f16 / f16 | 10.71 | 11.95 | -10 % | not supported |
+| `q8_0` / `q8_0` | 10.20 | 12.20 | -16 % | not supported |
+| `ktq2_1` / `vtq2_1` | 10.37 | 12.20 | -15 % | not supported |
+| `ktq3` / `vtq3` | 9.37 | 12.20 | -23 % | not supported |
+
+llama-tq with f16 also processed the prompt at 32k: 26.11 t/s. On this CPU llama-tq processes prompts a quarter to a
+third slower than upstream and decodes 2 to 9 % slower at 4k and 10 to 23 % slower at 32k. Among its own types
+`ktq2_1` / `vtq2_1` decode as fast as f16 at 4k and faster than `q8_0` at 32k. Causes and the plan:
+[cpu-optimization.md](../cpu-optimization.md).
+
 ## Accuracy and fine-tuning
 
 KV cache accuracy per type and model: [turboquant.md#accuracy](../turboquant.md#accuracy). Fine-tuning results and the

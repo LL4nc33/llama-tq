@@ -5,7 +5,7 @@ measurement that shows it, or open, with the reason. The percentage is the share
 when an item changes; it does not weigh the items against each other. Items that need hardware this project does not
 have (AMD and Intel GPUs) count as open.
 
-State of 2026-12-13.
+State of 2026-12-14.
 
 ## Summary
 
@@ -13,11 +13,11 @@ State of 2026-12-13.
 |---|---|---|
 | [CUDA inference](#cuda-inference) | 11 of 11 | 100 % |
 | [CUDA training](#cuda-training) | 12 of 13 | 92 % |
-| [CPU inference](#cpu-inference) | 5 of 6 | 83 % |
+| [CPU inference](#cpu-inference) | 5 of 7 | 71 % |
 | [CPU training](#cpu-training) | 5 of 5 | 100 % |
 | [Vulkan inference](#vulkan-inference) | 6 of 10 | 60 % |
 | [Vulkan training](#vulkan-training) | 9 of 10 | 90 % |
-| **Total** | **48 of 55** | **87 %** |
+| **Total** | **48 of 56** | **86 %** |
 
 ## CUDA inference
 
@@ -91,6 +91,9 @@ that are not in the training data, partly asked in phrasings never trained ([fin
   weights on the GPU and the cache on the CPU (`-nkvo`, 3 threads) `ktq3`/`vtq3` decode at 60.3 t/s against 34.6
   before and 72.7 with `q8_0`.
   Prefill with a TurboQuant cache has no tiled CPU kernel; no NEON code for ARM.
+- [ ] As fast as upstream on the CPU. Qwen4-35B-A3B on a Ryzen 7 5700X (8 threads, 2026-12-14) against upstream b13265:
+  prompt processing 23 to 38 % slower, decoding 2 to 9 % slower at 4k and 10 to 23 % slower at 32k
+  ([benchmarks](benchmarks/README.md#cpu-only-one-machine), plan: [cpu-optimization.md](cpu-optimization.md)).
 - [x] ARM: on a DGX Spark (Cortex-X925 and Cortex-A725, 2026-12-13) the CPU backend is the reference that
   `test-backend-ops` compares CUDA with, every TurboQuant flash-attention, `SET_ROWS` and `GET_ROWS` case passes
   ([benchmarks](benchmarks/README.md#dgx-spark)). The release archives for arm64 are not tested on ARM hardware yet.
