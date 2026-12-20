@@ -4146,6 +4146,21 @@ static bool ggml_cuda_can_fuse(const struct ggml_cgraph *                cgraph,
         return true;
     }
 
+    if (ops.size() == 5 && ops.begin()[0] == GGML_OP_SCALE && ops.begin()[1] == GGML_OP_UNARY && ops.begin()[2] == GGML_OP_SCALE &&
+            ops.begin()[3] == GGML_OP_UNARY && ops.begin()[4] == GGML_OP_SQR &&
+            unary_ops.size() == 2 && unary_ops.begin()[0] == GGML_UNARY_OP_TANH && unary_ops.begin()[1] == GGML_UNARY_OP_RELU) {
+        const ggml_tensor * scale  = cgraph->nodes[node_idx];
+        const ggml_tensor * tanh   = cgraph->nodes[node_idx+1];
+        const ggml_tensor * scale2 = cgraph->nodes[node_idx+2];
+        const ggml_tensor * relu   = cgraph->nodes[node_idx+3];
+        const ggml_tensor * sqr    = cgraph->nodes[node_idx+4];
+
+        return ggml_get_unary_op(tanh) == GGML_UNARY_OP_TANH && ggml_get_unary_op(relu) == GGML_UNARY_OP_RELU &&
+               ggml_get_op_params_f32(scale, 1) == 0.0f && ggml_get_op_params_f32(scale2, 1) == 0.0f &&
+               scale->src[0]->type == GGML_TYPE_F32 && sqr->type == GGML_TYPE_F32 &&
+               ggml_is_contiguous(scale->src[0]) && ggml_is_contiguous(sqr);
+    }
+
     if (ops.size() == 3 && ops.begin()[0] == GGML_OP_SCALE && ops.begin()[1] == GGML_OP_UNARY && ops.begin()[2] == GGML_OP_SCALE
      && unary_ops.size() == 1 && unary_ops.begin()[0] == GGML_UNARY_OP_TANH) {
         const ggml_tensor *scale  = cgraph->nodes[node_idx];
@@ -4664,6 +4679,13 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph 
     if (ggml_cuda_can_fuse(cgraph, i, { GGML_OP_SCALE, GGML_OP_UNARY }, { GGML_UNARY_OP_SILU })) {
         ggml_cuda_op_scale_silu(*cuda_ctx, cgraph->nodes[i + 1], node);
         return 1;
+    }
+
+    // a relu-squared activation clamped by a softcap: one pass instead of the softcap and the relu_sqr kernels
+    if (ggml_cuda_can_fuse(cgraph, i, { GGML_OP_SCALE, GGML_OP_UNARY, GGML_OP_SCALE, GGML_OP_UNARY, GGML_OP_SQR },
+                { GGML_UNARY_OP_TANH, GGML_UNARY_OP_RELU })) {
+        ggml_cuda_op_softcap_relu_sqr(*cuda_ctx, cgraph->nodes[i + 4], node, cgraph->nodes[i + 2]);
+        return 4;
     }
 
     if (ggml_cuda_can_fuse(cgraph, i, { GGML_OP_SCALE, GGML_OP_UNARY, GGML_OP_SCALE }, { GGML_UNARY_OP_TANH })) {
