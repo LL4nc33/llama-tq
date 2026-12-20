@@ -252,7 +252,12 @@ lexer_result lexer::tokenize(const std::string & source) {
             if (last_token_type == token::text || last_token_type == token::eof) {
                 throw lexer_exception(std::string("unexpected character: ") + ch, source, pos);
             }
-            switch (last_token_type) {
+            // after a keyword an operand follows, so the sign is unary: x if c else -1, a and -b
+            const bool after_keyword = last_token_type == token::identifier &&
+                (tokens.back().value == "else" || tokens.back().value == "if"  || tokens.back().value == "and" ||
+                 tokens.back().value == "or"   || tokens.back().value == "not" || tokens.back().value == "in"  ||
+                 tokens.back().value == "is");
+            switch (after_keyword ? token::unary_operator : last_token_type) {
                 case token::identifier:
                 case token::numeric_literal:
                 case token::string_literal:
