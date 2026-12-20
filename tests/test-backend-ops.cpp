@@ -5030,6 +5030,44 @@ struct test_dsv4_hc_post : public test_case {
     }
 };
 
+// an hc_post followed by an hc_pre of its result (one fused kernel on CUDA), as a NemoChonk layer writes and reads
+// its streams: weights shared by all tokens, comb as a transposed view
+struct test_dsv4_hc_post_pre : public test_case {
+    const int64_t n_embd;
+    const int64_t n_hc;
+    const int64_t n_tokens;
+    const bool    identity;
+
+    std::string op_desc(ggml_tensor * t) override {
+        GGML_UNUSED(t);
+        return "DSV4_HC_POST_PRE";
+    }
+
+    bool run_whole_graph() override { return true; }
+
+    std::string vars() override {
+        return VARS_TO_STR4(n_embd, n_hc, n_tokens, identity);
+    }
+
+    test_dsv4_hc_post_pre(int64_t n_embd = 3072, int64_t n_hc = 3, int64_t n_tokens = 17, bool identity = false)
+        : n_embd(n_embd), n_hc(n_hc), n_tokens(n_tokens), identity(identity) {}
+
+    ggml_tensor * build_graph(ggml_context * ctx) override {
+        ggml_tensor * x        = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_embd, n_tokens);
+        ggml_tensor * residual = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n_embd, n_hc, n_tokens);
+        ggml_tensor * post     = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_hc, 1);
+        ggml_tensor * comb     = identity ? nullptr : ggml_transpose(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_hc, n_hc));
+        ggml_tensor * w        = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_hc);
+
+        ggml_tensor * streams = ggml_dsv4_hc_post(ctx, x, residual, post, comb);
+        ggml_tensor * out     = ggml_dsv4_hc_pre(ctx, streams, ggml_reshape_2d(ctx, w, n_hc, 1));
+        // both results are read on: the streams by the next write, the sum by the next sublayer
+        out = ggml_add(ctx, out, ggml_view_2d(ctx, streams, n_embd, n_tokens, streams->nb[2], 0));
+        ggml_set_name(out, "out");
+        return out;
+    }
+};
+
 // GGML_OP_GATED_DELTA_NET
 // gradient of GATED_DELTA_NET with respect to q, k, v, g and beta (ggml_gated_delta_net_back)
 struct test_gated_delta_net_grad : public test_case {
@@ -11819,6 +11857,8 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     }
     // weights shared by all tokens (nemochonk)
     for (int64_t n_tokens : {1, 17}) {
+        test_cases.emplace_back(new test_dsv4_hc_post_pre(3072, 3, n_tokens, false));
+        test_cases.emplace_back(new test_dsv4_hc_post_pre(  64, 4, n_tokens, true));
         test_cases.emplace_back(new test_dsv4_hc_pre (3072, 3, n_tokens, false, true));
         test_cases.emplace_back(new test_dsv4_hc_post(3072, 3, n_tokens, false, false, true));
         test_cases.emplace_back(new test_dsv4_hc_post(  31, 4, n_tokens, false, false, true));

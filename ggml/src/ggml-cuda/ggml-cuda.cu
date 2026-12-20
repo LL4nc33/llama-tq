@@ -4681,6 +4681,27 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph 
         return 1;
     }
 
+    // hyper-connections: an hc_post (not gated) together with the hc_pre that reads its result right after it (only
+    // views in between), in the row-wise kernel
+    if (node->op == GGML_OP_DSV4_HC_POST && node->type == GGML_TYPE_F32 && node->src[1]->ne[1] <= 8 &&
+            (node->src[3] != nullptr || ggml_get_op_params_i32(node, 0) == 0)) {
+        int j = i + 1;
+        while (j < cgraph->n_nodes && (ggml_is_empty(cgraph->nodes[j]) || cgraph->nodes[j]->op == GGML_OP_NONE ||
+                cgraph->nodes[j]->op == GGML_OP_RESHAPE || cgraph->nodes[j]->op == GGML_OP_VIEW ||
+                cgraph->nodes[j]->op == GGML_OP_PERMUTE || cgraph->nodes[j]->op == GGML_OP_TRANSPOSE)) {
+            j++;
+        }
+        ggml_tensor * pre = j < cgraph->n_nodes ? cgraph->nodes[j] : nullptr;
+        const bool fuse_pre = pre != nullptr && pre->op == GGML_OP_DSV4_HC_PRE && pre->src[0] == node &&
+            (pre->flags & GGML_TENSOR_FLAG_COMPUTE) && ggml_get_op_params_i32(pre, 1) == 0 &&
+            ggml_get_op_params_f32(pre, 0) == 1.0f && pre->type == GGML_TYPE_F32 && pre->src[1]->type == GGML_TYPE_F32;
+        int out_nodes[] = { j };
+        if (fuse_pre && ggml_cuda_check_fusion_memory_ranges(cgraph, i, j - i + 1, out_nodes, 1)) {
+            ggml_cuda_op_dsv4_hc_post_pre(*cuda_ctx, node, pre);
+            return j - i;
+        }
+    }
+
     // a relu-squared activation clamped by a softcap: one pass instead of the softcap and the relu_sqr kernels
     if (ggml_cuda_can_fuse(cgraph, i, { GGML_OP_SCALE, GGML_OP_UNARY, GGML_OP_SCALE, GGML_OP_UNARY, GGML_OP_SQR },
                 { GGML_UNARY_OP_TANH, GGML_UNARY_OP_RELU })) {
