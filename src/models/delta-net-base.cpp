@@ -415,7 +415,8 @@ std::pair<ggml_tensor *, ggml_tensor *> llm_build_delta_net_base::build_delta_ne
     if (gdn_raw_a) {
         ggml_gated_delta_net_set_raw_gates(result, gdn_raw_dt, gdn_raw_a);
     }
-    if (n_tokens == 1) {
+    // named by the tokens per sequence: a gated delta product runs several op positions for one token
+    if (ubatch.n_seq_tokens == 1) {
         cb(result, LLAMA_TENSOR_NAME_FGDN_AR, il);
     } else {
         cb(result, LLAMA_TENSOR_NAME_FGDN_CH, il);
@@ -445,19 +446,16 @@ std::pair<ggml_tensor *, ggml_tensor *> llm_build_delta_net_base::build_delta_ne
         ggml_tensor * b,
         ggml_tensor * s,
         int           il) {
-    const int64_t n_seq_tokens = q->ne[2];
+    // one token per sequence takes the autoregressive settings; a gated delta product still hands the op several
+    // positions for it, which the unfused path handles in chunks
+    const bool ar = ubatch.n_seq_tokens == 1;
 
-    if (n_seq_tokens == 1) {
-        if (cparams.fused_gdn_ar) {
-            return build_delta_net_fused(q, k, v, g, b, s, il);
-        }
-        return build_delta_net_autoregressive(q, k, v, g, b, s, il);
-    }
-
-    if (cparams.fused_gdn_ch) {
+    if (ar ? cparams.fused_gdn_ar : cparams.fused_gdn_ch) {
         return build_delta_net_fused(q, k, v, g, b, s, il);
     }
-
+    if (q->ne[2] == 1) {
+        return build_delta_net_autoregressive(q, k, v, g, b, s, il);
+    }
     return build_delta_net_chunking(q, k, v, g, b, s, il);
 }
 
@@ -606,7 +604,7 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn(
     if (gdn_raw_a) {
         ggml_gated_delta_net_set_raw_gates(gdn_out, gdn_raw_dt, gdn_raw_a);
     }
-    if (n_seq_tokens > 1) {
+    if (ubatch.n_seq_tokens > 1) {
         cb(gdn_out, LLAMA_TENSOR_NAME_FGDN_CH, il);
     } else {
         cb(gdn_out, LLAMA_TENSOR_NAME_FGDN_AR, il);
