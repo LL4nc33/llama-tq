@@ -419,12 +419,14 @@ ggml_tensor * llama_model_nemochonk::graph::build_gdp(llm_graph_input_rs * inp, 
 
     ggml_tensor * states = inp->mctx->get_s_l(il);
     ggml_tensor * state  = ggml_reshape_4d(ctx0, build_gdn_state(inp, states, s), d, d, h, s);
+    gdn_steps = r;
     ggml_tensor * out = build_recurrent_attn(inp, states,
             ggml_reshape_4d(ctx0, q,     d, h, t*r, s),
             ggml_reshape_4d(ctx0, k,     d, h, t*r, s),
             ggml_reshape_4d(ctx0, value, d, h, t*r, s),
             ggml_reshape_4d(ctx0, g,     1, h, t*r, s),
             ggml_reshape_4d(ctx0, beta,  1, h, t*r, s), state, il);
+    gdn_steps = 1;
 
     // the output of the last step of each token, without the value padding
     out = ggml_view_3d(ctx0, out, v, h, n_tokens, out->nb[1], r*out->nb[2], (r - 1)*out->nb[2]);

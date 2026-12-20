@@ -598,9 +598,11 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn(
 
     const int64_t D = S_v * S_v * H_v;
     const int64_t K = (int64_t) cparams.n_rs_seq + 1;
+    const int64_t r = gdn_steps;
+    GGML_ASSERT(n_seq_tokens % r == 0);
 
-    // state s is 4D [S_v, S_v, H_v, n_seqs]; K snapshot slots are written into the output.
-    ggml_tensor * gdn_out = ggml_gated_delta_net(ctx0, q, k, v, g, b, s, K);
+    // state s is 4D [S_v, S_v, H_v, n_seqs]; K snapshot slots per token are written into the output.
+    ggml_tensor * gdn_out = ggml_gated_delta_net(ctx0, q, k, v, g, b, s, K*r);
     if (gdn_raw_a) {
         ggml_gated_delta_net_set_raw_gates(gdn_out, gdn_raw_dt, gdn_raw_a);
     }
@@ -622,18 +624,25 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn(
 
     const size_t row_size = hparams.n_embd_s() * ggml_element_size(ssm_states_all);
 
-    // op writes the last min(n_seq_tokens, K) snapshots; trailing slots are left unwritten
-    const int64_t n_written = std::min<int64_t>(n_seq_tokens, K);
+    // op writes the last min(n_seq_tokens, K) snapshots per token; trailing slots are left unwritten
+    const int64_t n_written = std::min<int64_t>(n_seq_tokens / r, K);
 
     // write the produced snapshots into the recurrent cache (snapshot slot i -> rollback group i). The snapshots are
     // viewed per head ([S_v, S_v, H_v, n_seqs*n_written], as the single state of build_delta_net_fused) so that a tensor
     // split along the heads can take its share; the slots follow each other, so it is the same memory as a flat view.
-    ggml_tensor * src = ggml_view_4d(ctx0, gdn_out,
-        S_v, S_v, H_v, n_seqs * n_written,
-        ggml_row_size(gdn_out->type, S_v),
-        ggml_row_size(gdn_out->type, S_v * S_v),
-        ggml_row_size(gdn_out->type, D),
-        ggml_row_size(gdn_out->type, attn_score_elems));
+    // with several op positions per token, slot s*r holds the state s tokens back
+    ggml_tensor * src = r == 1
+        ? ggml_view_4d(ctx0, gdn_out,
+            S_v, S_v, H_v, n_seqs * n_written,
+            ggml_row_size(gdn_out->type, S_v),
+            ggml_row_size(gdn_out->type, S_v * S_v),
+            ggml_row_size(gdn_out->type, D),
+            ggml_row_size(gdn_out->type, attn_score_elems))
+        : ggml_view_3d(ctx0, gdn_out,
+            D, n_seqs, n_written,
+            ggml_row_size(gdn_out->type, D),
+            ggml_row_size(gdn_out->type, r * D * n_seqs),
+            ggml_row_size(gdn_out->type, attn_score_elems));
 
     ggml_tensor * dst = ggml_view_3d(ctx0, ssm_states_all,
         D, n_seqs, n_written,
