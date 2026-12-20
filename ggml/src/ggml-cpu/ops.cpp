@@ -11637,7 +11637,7 @@ static void ggml_compute_forward_dsv4_hc_pre_f32(
         GGML_ASSERT(weights->ne[2] == n_tokens);
     } else {
         GGML_ASSERT(weights->ne[0] == hc);
-        GGML_ASSERT(weights->ne[1] == n_tokens);
+        GGML_ASSERT(weights->ne[1] == n_tokens || weights->ne[1] == 1);
     }
 
     GGML_TENSOR_LOCALS(size_t, nbx, x,       nb);
@@ -11664,7 +11664,8 @@ static void ggml_compute_forward_dsv4_hc_pre_f32(
                 const float gv = *(const float *) ((const char *) weights->data + i0*nbw0 + ih*nbw1 + it*nbw2);
                 wv = 1.0f / (1.0f + expf(-gv));
             } else {
-                wv = *(const float *) ((const char *) weights->data + ih*nbw0 + it*nbw1);
+                // weights of one token are used for every token
+                wv = *(const float *) ((const char *) weights->data + ih*nbw0 + (weights->ne[1] == 1 ? 0 : it)*nbw1);
             }
             sum += xv * wv;
         }
@@ -11715,7 +11716,7 @@ static void ggml_compute_forward_dsv4_hc_post_f32(
     GGML_ASSERT(residual->ne[0] == n_embd);
     GGML_ASSERT(residual->ne[2] == n_tokens);
     GGML_ASSERT(post->ne[0] == hc);
-    GGML_ASSERT(post->ne[1] == n_tokens);
+    GGML_ASSERT(post->ne[1] == n_tokens || post->ne[1] == 1);
 
     // comb == NULL: identity mixing, each stream keeps its own residual
     size_t nbc0 = 0;
@@ -11725,10 +11726,10 @@ static void ggml_compute_forward_dsv4_hc_post_f32(
         GGML_ASSERT(comb->type == GGML_TYPE_F32);
         GGML_ASSERT(comb->ne[0] == hc);
         GGML_ASSERT(comb->ne[1] == hc);
-        GGML_ASSERT(comb->ne[2] == n_tokens);
+        GGML_ASSERT(comb->ne[2] == n_tokens || comb->ne[2] == 1);
         nbc0 = comb->nb[0];
         nbc1 = comb->nb[1];
-        nbc2 = comb->nb[2];
+        nbc2 = comb->ne[2] == 1 ? 0 : comb->nb[2]; // one token's mix for every token
     }
 
     GGML_TENSOR_LOCALS(size_t, nbx, x,        nb);
@@ -11756,7 +11757,7 @@ static void ggml_compute_forward_dsv4_hc_post_f32(
         const int64_t it     = ir / (n_embd * hc);
 
         const float xv = *(const float *) ((const char *) x->data    + i0*nbx0 + it*nbx1);
-        float       pv = *(const float *) ((const char *) post->data + idst*nbp0 + it*nbp1);
+        float       pv = *(const float *) ((const char *) post->data + idst*nbp0 + (post->ne[1] == 1 ? 0 : it)*nbp1);
         if (gated) {
             pv = scale_out * (1.f / (1.f + expf(-(scale_in * pv))));
         }

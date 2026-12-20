@@ -117,6 +117,9 @@ void ggml_cuda_op_dsv4_hc_pre(ggml_backend_cuda_context & ctx, ggml_tensor * dst
     const float scale = ggml_get_op_params_f32(dst, 0);
     const bool  gated = ggml_get_op_params_i32(dst, 1) != 0;
 
+    // weights of one token are used for every token
+    const size_t nbw1_t = !gated && weights->ne[1] == 1 ? 0 : nbw1;
+
     const int block_size = 256;
     const int64_t nr = n_embd * n_tokens;
     const dim3 block_dims(block_size, 1, 1);
@@ -129,7 +132,7 @@ void ggml_cuda_op_dsv4_hc_pre(ggml_backend_cuda_context & ctx, ggml_tensor * dst
                 (const float *) x->data, (const float *) weights->data, (float *) dst->data,
                 n_embd, hc, n_tokens,
                 nbx0 / sizeof(float), nbx1 / sizeof(float), nbx2 / sizeof(float),
-                nbw0 / sizeof(float), nbw1 / sizeof(float), nbw2 / sizeof(float),
+                nbw0 / sizeof(float), nbw1_t / sizeof(float), nbw2 / sizeof(float),
                 nbd0 / sizeof(float), nbd1 / sizeof(float),
                 scale);
     } else {
@@ -137,7 +140,7 @@ void ggml_cuda_op_dsv4_hc_pre(ggml_backend_cuda_context & ctx, ggml_tensor * dst
                 (const float *) x->data, (const float *) weights->data, (float *) dst->data,
                 n_embd, hc, n_tokens,
                 nbx0 / sizeof(float), nbx1 / sizeof(float), nbx2 / sizeof(float),
-                nbw0 / sizeof(float), nbw1 / sizeof(float), nbw2 / sizeof(float),
+                nbw0 / sizeof(float), nbw1_t / sizeof(float), nbw2 / sizeof(float),
                 nbd0 / sizeof(float), nbd1 / sizeof(float),
                 scale);
     }
@@ -160,9 +163,11 @@ void ggml_cuda_op_dsv4_hc_post(ggml_backend_cuda_context & ctx, ggml_tensor * ds
     GGML_TENSOR_LOCALS(size_t, nbp, post,     nb);
     GGML_TENSOR_LOCALS(size_t, nbd, dst,      nb);
 
+    // post and comb of one token are used for every token
     const size_t nbc0 = comb ? comb->nb[0] : 0;
     const size_t nbc1 = comb ? comb->nb[1] : 0;
-    const size_t nbc2 = comb ? comb->nb[2] : 0;
+    const size_t nbc2 = comb && comb->ne[2] > 1 ? comb->nb[2] : 0;
+    const size_t nbp1_t = post->ne[1] == 1 ? 0 : nbp1;
 
     const int64_t n_embd   = x->ne[0];
     const int64_t n_tokens = x->ne[1];
@@ -182,7 +187,7 @@ void ggml_cuda_op_dsv4_hc_post(ggml_backend_cuda_context & ctx, ggml_tensor * ds
                 n_embd, hc, n_tokens,
                 nbx0 / sizeof(float), nbx1 / sizeof(float),
                 nbr0 / sizeof(float), nbr1 / sizeof(float), nbr2 / sizeof(float),
-                nbp0 / sizeof(float), nbp1 / sizeof(float),
+                nbp0 / sizeof(float), nbp1_t / sizeof(float),
                 nbc0 / sizeof(float), nbc1 / sizeof(float), nbc2 / sizeof(float),
                 nbd0 / sizeof(float), nbd1 / sizeof(float), nbd2 / sizeof(float));
     } else if (ggml_get_op_params_i32(dst, 0) != 0) {
@@ -193,7 +198,7 @@ void ggml_cuda_op_dsv4_hc_post(ggml_backend_cuda_context & ctx, ggml_tensor * ds
                 n_embd, hc, n_tokens,
                 nbx0 / sizeof(float), nbx1 / sizeof(float),
                 nbr0 / sizeof(float), nbr1 / sizeof(float), nbr2 / sizeof(float),
-                nbp0 / sizeof(float), nbp1 / sizeof(float),
+                nbp0 / sizeof(float), nbp1_t / sizeof(float),
                 nbc0 / sizeof(float), nbc1 / sizeof(float), nbc2 / sizeof(float),
                 nbd0 / sizeof(float), nbd1 / sizeof(float), nbd2 / sizeof(float),
                 ggml_get_op_params_f32(dst, 1), ggml_get_op_params_f32(dst, 2));
@@ -204,7 +209,7 @@ void ggml_cuda_op_dsv4_hc_post(ggml_backend_cuda_context & ctx, ggml_tensor * ds
                 n_embd, hc, n_tokens,
                 nbx0 / sizeof(float), nbx1 / sizeof(float),
                 nbr0 / sizeof(float), nbr1 / sizeof(float), nbr2 / sizeof(float),
-                nbp0 / sizeof(float), nbp1 / sizeof(float),
+                nbp0 / sizeof(float), nbp1_t / sizeof(float),
                 nbc0 / sizeof(float), nbc1 / sizeof(float), nbc2 / sizeof(float),
                 nbd0 / sizeof(float), nbd1 / sizeof(float), nbd2 / sizeof(float));
     }

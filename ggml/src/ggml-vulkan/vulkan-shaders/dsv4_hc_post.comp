@@ -37,6 +37,7 @@ layout(push_constant) uniform parameter
     uint gate;               // post = gate_scale_out*sigmoid(gate_scale_in*p)
     float gate_scale_in;
     float gate_scale_out;
+    uint hc;
 };
 
 layout(binding = 0, std430) readonly buffer X { float data_x[]; };
@@ -45,10 +46,11 @@ layout(binding = 2, std430) readonly buffer P { float data_p[]; };
 layout(binding = 3, std430) readonly buffer C { float data_c[]; };
 layout(binding = 4, std430) writeonly buffer D { float data_d[]; };
 
-const uint hc = 4;
+// at most HC_MAX streams
+const uint HC_MAX = 8;
 
-shared float post_s[hc];
-shared float comb_s[hc * hc];
+shared float post_s[HC_MAX];
+shared float comb_s[HC_MAX * HC_MAX];
 
 void main() {
     const uint tid = gl_LocalInvocationID.x;
@@ -59,8 +61,8 @@ void main() {
         post_s[tid] = gate != 0 ? (1.0f / (1.0f + exp(-(p * gate_scale_in)))) * gate_scale_out : p;
     }
     if (HAS_COMB == 1 && tid < hc * hc) {
-        const uint idst = tid & 3;
-        const uint isrc = tid >> 2;
+        const uint idst = tid % hc;
+        const uint isrc = tid / hc;
         comb_s[tid] = data_c[c_offset + idst * nbc0 + isrc * nbc1 + it * nbc2];
     }
     barrier();
@@ -75,17 +77,14 @@ void main() {
 
     const uint rb = r_offset + i0 * nbr0 + it * nbr2;
 
-    float r[hc];
-    [[unroll]]
+    float r[HC_MAX];
     for (uint isrc = 0; isrc < hc; ++isrc) {
         r[isrc] = data_r[rb + isrc * nbr1];
     }
 
-    [[unroll]]
     for (uint idst = 0; idst < hc; ++idst) {
         float result = xv * post_s[idst];
         if (HAS_COMB == 1) {
-            [[unroll]]
             for (uint isrc = 0; isrc < hc; ++isrc) {
                 result = fma(r[isrc], comb_s[idst + hc * isrc], result);
             }

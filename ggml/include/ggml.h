@@ -2775,7 +2775,8 @@ extern "C" {
 
     // Hyper-connections: the residual is a set of hc parallel streams instead of a single one
     //
-    // hc_pre: x [n_embd, hc, n_tokens], weights [hc, n_tokens] -> [n_embd, n_tokens]
+    // hc_pre: x [n_embd, hc, n_tokens], weights [hc, n_tokens] or [hc, 1] (the same for every token)
+    //         -> [n_embd, n_tokens]
     //   result[i, t] = sum_h x[i, h, t]*weights[h, t]
     //
     GGML_API struct ggml_tensor * ggml_dsv4_hc_pre(
@@ -2793,7 +2794,7 @@ extern "C" {
             float                 scale);
 
     // hc_post: x [n_embd, n_tokens], residual [n_embd, hc, n_tokens],
-    //          post [hc, n_tokens], comb [dst_hc, src_hc, n_tokens]
+    //          post [hc, n_tokens], comb [dst_hc, src_hc, n_tokens]; post and comb may have one token for all
     //          -> [n_embd, hc, n_tokens]
     //   result[i, dst, t] = x[i, t]*post[dst, t]
     //                       + sum_src residual[i, src, t]*comb[dst, src, t]

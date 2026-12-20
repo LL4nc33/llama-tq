@@ -6810,7 +6810,7 @@ static struct ggml_tensor * ggml_dsv4_hc_pre_impl(
         GGML_ASSERT(weights->ne[2] == n_tokens);
     } else {
         GGML_ASSERT(weights->ne[0] == hc);
-        GGML_ASSERT(weights->ne[1] == n_tokens);
+        GGML_ASSERT(weights->ne[1] == n_tokens || weights->ne[1] == 1);
         GGML_ASSERT(weights->ne[2] == 1);
     }
     GGML_ASSERT(weights->ne[3] == 1);
@@ -6867,7 +6867,7 @@ struct ggml_tensor * ggml_dsv4_hc_post(
     GGML_ASSERT(residual->ne[3] == 1);
 
     GGML_ASSERT(post->ne[0] == hc);
-    GGML_ASSERT(post->ne[1] == n_tokens);
+    GGML_ASSERT(post->ne[1] == n_tokens || post->ne[1] == 1);
     GGML_ASSERT(post->ne[2] == 1);
     GGML_ASSERT(post->ne[3] == 1);
 
@@ -6875,7 +6875,7 @@ struct ggml_tensor * ggml_dsv4_hc_post(
         GGML_ASSERT(comb->type == GGML_TYPE_F32);
         GGML_ASSERT(comb->ne[0] == hc);
         GGML_ASSERT(comb->ne[1] == hc);
-        GGML_ASSERT(comb->ne[2] == n_tokens);
+        GGML_ASSERT(comb->ne[2] == n_tokens || comb->ne[2] == 1);
         GGML_ASSERT(comb->ne[3] == 1);
     }
 

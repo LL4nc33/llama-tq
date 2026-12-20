@@ -242,6 +242,7 @@ struct vk_op_dsv4_hc_pre_push_constants {
     uint32_t d_offset;
 
     float scale;
+    uint32_t hc;
 };
 
 struct vk_op_dsv4_hc_post_push_constants {
@@ -263,6 +264,7 @@ struct vk_op_dsv4_hc_post_push_constants {
     uint32_t gate;
     float    gate_scale_in;
     float    gate_scale_out;
+    uint32_t hc;
 };
 
 struct vk_op_top_k_mask_push_constants {

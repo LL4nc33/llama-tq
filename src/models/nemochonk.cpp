@@ -211,17 +211,17 @@ ggml_tensor * llama_model_nemochonk::graph::build_trunk(llm_graph_input_mem_hybr
 
     ggml_tensor * x = build_inp_embd(model.tok_embd);
 
-    // the residual is kept as n_stream streams [n_stream, n_embd*n_tokens]; every sublayer reads a weighted sum of
-    // them and writes its output back through a mix of the streams plus a weighted copy of the output
-    ggml_tensor * streams = ggml_repeat_4d(ctx0, ggml_reshape_2d(ctx0, x, 1, n_embd*n_tokens), n_stream, n_embd*n_tokens, 1, 1);
+    // the residual is kept as n_stream streams [n_embd, n_stream, n_tokens]; every sublayer reads a weighted sum of
+    // them (hc_pre) and writes its output back through a mix of the streams plus a weighted copy of the output
+    // (hc_post); the weights are the same for every token
+    ggml_tensor * streams = ggml_repeat_4d(ctx0, ggml_reshape_3d(ctx0, x, n_embd, 1, n_tokens), n_embd, n_stream, n_tokens, 1);
     auto read = [&](ggml_tensor * weights, ggml_tensor * norm, int il) {
-        ggml_tensor * sum = build_lora_mm(weights, streams);
-        return build_norm(ggml_reshape_2d(ctx0, sum, n_embd, n_tokens), norm, nullptr, LLM_NORM_RMS, il);
+        ggml_tensor * sum = ggml_dsv4_hc_pre(ctx0, streams, ggml_reshape_2d(ctx0, weights, n_stream, 1));
+        return build_norm(sum, norm, nullptr, LLM_NORM_RMS, il);
     };
     auto write = [&](ggml_tensor * mix, ggml_tensor * weights, ggml_tensor * update) {
-        ggml_tensor * w = ggml_reshape_2d(ctx0, weights, 1, n_stream);
-        ggml_tensor * u = ggml_reshape_2d(ctx0, update, 1, n_embd*n_tokens);
-        streams = ggml_add(ctx0, build_lora_mm(mix, streams), build_lora_mm(w, u));
+        // mix[src, dst] mixes stream src into stream dst; hc_post takes it as comb[dst, src], a transposed view
+        streams = ggml_dsv4_hc_post(ctx0, update, streams, ggml_reshape_2d(ctx0, weights, n_stream, 1), ggml_transpose(ctx0, mix));
     };
 
     for (int il = 0; il < n_main; ++il) {

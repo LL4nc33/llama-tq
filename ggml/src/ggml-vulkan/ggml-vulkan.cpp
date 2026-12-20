@@ -8709,10 +8709,12 @@ void ggml_vk_dsv4_hc_pre(ggml_backend_vk_context * ctx, vk_context& subctx, cons
     vk_op_dsv4_hc_pre_push_constants pc = {
         n_embd, n_tokens,
         ggml_vk_nb_elem(x, 0), ggml_vk_nb_elem(x, 1), ggml_vk_nb_elem(x, 2),
-        ggml_vk_nb_elem(weights, 0), ggml_vk_nb_elem(weights, 1), ggml_vk_nb_elem(weights, 2),
+        // weights of one token are used for every token
+        ggml_vk_nb_elem(weights, 0), !gated && weights->ne[1] == 1 ? 0u : ggml_vk_nb_elem(weights, 1), ggml_vk_nb_elem(weights, 2),
         ggml_vk_nb_elem(dst, 0), ggml_vk_nb_elem(dst, 1),
         0, 0, 0,
         scale,
+        (uint32_t) x->ne[1],
     };
     init_pushconst_tensor_offsets(ctx, pc, x, weights, nullptr, nullptr, dst);
 
@@ -8745,13 +8747,15 @@ void ggml_vk_dsv4_hc_post(ggml_backend_vk_context * ctx, vk_context& subctx, con
         n_embd, n_tokens,
         ggml_vk_nb_elem(x, 0), ggml_vk_nb_elem(x, 1),
         ggml_vk_nb_elem(residual, 0), ggml_vk_nb_elem(residual, 1), ggml_vk_nb_elem(residual, 2),
-        ggml_vk_nb_elem(p_src, 0), ggml_vk_nb_elem(p_src, 1),
-        comb ? ggml_vk_nb_elem(comb, 0) : 0, comb ? ggml_vk_nb_elem(comb, 1) : 0, comb ? ggml_vk_nb_elem(comb, 2) : 0,
+        // post and comb of one token are used for every token
+        ggml_vk_nb_elem(p_src, 0), p_src->ne[1] == 1 ? 0u : ggml_vk_nb_elem(p_src, 1),
+        comb ? ggml_vk_nb_elem(comb, 0) : 0, comb ? ggml_vk_nb_elem(comb, 1) : 0, comb && comb->ne[2] > 1 ? ggml_vk_nb_elem(comb, 2) : 0,
         ggml_vk_nb_elem(dst,  0), ggml_vk_nb_elem(dst,  1), ggml_vk_nb_elem(dst,  2),
         0, 0, 0, 0, 0,
         (gate_scale_in || op_gated) ? 1u : 0u,
         gate_scale_in ? ggml_get_op_params_f32(gate_scale_in, 0) : op_gated ? ggml_get_op_params_f32(dst, 1) : 1.0f,
         gate_scale_in ? ggml_get_op_params_f32(post, 0)          : op_gated ? ggml_get_op_params_f32(dst, 2) : 1.0f,
+        (uint32_t) residual->ne[1],
     };
     init_pushconst_tensor_offsets(ctx, pc, x, residual, p_src, comb, dst);
 
@@ -19134,12 +19138,11 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
                         return false;
                     }
                 }
-                // hc is hardcoded to 4 in the shaders. ggml only constrains it
-                // to 4 for COMB, so PRE/POST have to be checked here.
-                if (op->op == GGML_OP_DSV4_HC_PRE && op->src[0]->ne[1] != 4) {
+                // the PRE/POST shaders hold up to 8 streams (COMB is fixed to 4 by ggml)
+                if (op->op == GGML_OP_DSV4_HC_PRE && op->src[0]->ne[1] > 8) {
                     return false;
                 }
-                if (op->op == GGML_OP_DSV4_HC_POST && op->src[1]->ne[1] != 4) {
+                if (op->op == GGML_OP_DSV4_HC_POST && op->src[1]->ne[1] > 8) {
                     return false;
                 }
                 if (op->op == GGML_OP_DSV4_HC_COMB) {

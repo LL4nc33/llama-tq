@@ -4612,12 +4612,14 @@ struct test_dsv4_hc_pre : public test_case {
         return "DSV4_HC_PRE";
     }
 
+    const bool    shared; // one set of weights for every token
+
     std::string vars() override {
-        return VARS_TO_STR4(n_embd, n_hc, n_tokens, gated);
+        return VARS_TO_STR5(n_embd, n_hc, n_tokens, gated, shared);
     }
 
-    test_dsv4_hc_pre(int64_t n_embd = 31, int64_t n_hc = 4, int64_t n_tokens = 17, bool gated = false)
-        : n_embd(n_embd), n_hc(n_hc), n_tokens(n_tokens), gated(gated) {}
+    test_dsv4_hc_pre(int64_t n_embd = 31, int64_t n_hc = 4, int64_t n_tokens = 17, bool gated = false, bool shared = false)
+        : n_embd(n_embd), n_hc(n_hc), n_tokens(n_tokens), gated(gated), shared(shared) {}
 
     // gated: the central differences through the sigmoid scatter by up to ~2e-3 MAA here, while the backward pass
     // matches a float64 analytic gradient to 2e-8 (absolute, gradients up to 0.08)
@@ -4638,8 +4640,10 @@ struct test_dsv4_hc_pre : public test_case {
 
             out = ggml_dsv4_hc_pre_gated(ctx, x, gate, 1.0f/n_hc);
         } else {
-            ggml_tensor * weights = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_hc, n_tokens);
-            ggml_set_param(weights);
+            ggml_tensor * weights = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_hc, shared ? 1 : n_tokens);
+            if (!shared) {
+                ggml_set_param(weights);
+            }
             ggml_set_name(weights, "weights");
 
             out = ggml_dsv4_hc_pre(ctx, x, weights);
@@ -4942,13 +4946,15 @@ struct test_dsv4_hc_post : public test_case {
     }
 
     std::string vars() override {
-        return VARS_TO_STR5(n_embd, n_hc, n_tokens, identity, gated);
+        return VARS_TO_STR6(n_embd, n_hc, n_tokens, identity, gated, shared);
     }
 
     const bool    gated;
+    const bool    shared; // one post and comb for every token, comb as a transposed view
 
-    test_dsv4_hc_post(int64_t n_embd = 31, int64_t n_hc = 4, int64_t n_tokens = 17, bool identity = false, bool gated = false)
-        : n_embd(n_embd), n_hc(n_hc), n_tokens(n_tokens), identity(identity), gated(gated) {}
+    test_dsv4_hc_post(int64_t n_embd = 31, int64_t n_hc = 4, int64_t n_tokens = 17, bool identity = false, bool gated = false,
+            bool shared = false)
+        : n_embd(n_embd), n_hc(n_hc), n_tokens(n_tokens), identity(identity), gated(gated), shared(shared) {}
 
     // the relative MAA of the central differences scatters up to ~2e-4 on small gradients; the backward pass matches
     // float64 analytic gradients to 1e-6 (absolute)
@@ -4965,12 +4971,17 @@ struct test_dsv4_hc_post : public test_case {
         ggml_set_param(residual);
         ggml_set_name(residual, "residual");
 
-        ggml_tensor * post = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_hc, n_tokens);
-        ggml_set_param(post);
+        ggml_tensor * post = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_hc, shared ? 1 : n_tokens);
+        if (!shared) {
+            ggml_set_param(post);
+        }
         ggml_set_name(post, "post");
 
         ggml_tensor * comb = nullptr;
-        if (!identity) {
+        if (!identity && shared) {
+            comb = ggml_transpose(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_hc, n_hc));
+            ggml_set_name(comb, "comb");
+        } else if (!identity) {
             comb = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n_hc, n_hc, n_tokens);
             ggml_set_param(comb);
             ggml_set_name(comb, "comb");
@@ -11766,6 +11777,12 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         for (int64_t n_hc : {1, 2, 3, 8}) {
             test_cases.emplace_back(new test_dsv4_hc_pre(128, n_hc, 17, gated));
         }
+    }
+    // weights shared by all tokens (nemochonk)
+    for (int64_t n_tokens : {1, 17}) {
+        test_cases.emplace_back(new test_dsv4_hc_pre (3072, 3, n_tokens, false, true));
+        test_cases.emplace_back(new test_dsv4_hc_post(3072, 3, n_tokens, false, false, true));
+        test_cases.emplace_back(new test_dsv4_hc_post(  31, 4, n_tokens, false, false, true));
     }
     for (bool identity : {false, true}) {
         test_cases.emplace_back(new test_dsv4_hc_post(1, 4, 1, identity));

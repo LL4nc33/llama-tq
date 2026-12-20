@@ -29,15 +29,17 @@ layout(push_constant) uniform parameter
     uint d_offset;
 
     float scale;
+    uint  hc;
 };
 
 layout(binding = 0, std430) readonly buffer X { float data_x[]; };
 layout(binding = 1, std430) readonly buffer W { float data_w[]; };
 layout(binding = 2, std430) writeonly buffer D { float data_d[]; };
 
-const uint hc = 4;
+// at most HC_MAX streams
+const uint HC_MAX = 8;
 
-shared float w[hc];
+shared float w[HC_MAX];
 
 void main() {
     const uint tid = gl_LocalInvocationID.x;
@@ -60,7 +62,6 @@ void main() {
     const uint wb = w_offset + i0 * nbw0 + it * nbw2;
 
     float result = 0.0f;
-    [[unroll]]
     for (uint ih = 0; ih < hc; ++ih) {
         float wv;
         if (GATED == 1) {
