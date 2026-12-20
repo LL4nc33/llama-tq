@@ -916,8 +916,11 @@ struct vk_op_gated_delta_net_push_constants {
     uint32_t n_pend, keep;     // replay: pending tokens per seq, write the state after the replay
     uint32_t spk1, spk2, spk3; // replay: pend_k, pend_v and pend_gb strides in floats
     uint32_t spv1, spv2, spv3;
-    uint32_t spg1, spg2, spg3;
+    uint32_t spg1, spg2, spg3; // without replay: the strides of a scalar g
+    // without replay n_pend is the number of delta steps per token (gated delta product); the push constants stay
+    // within the 128 bytes every Vulkan device offers
 };
+static_assert(sizeof(vk_op_gated_delta_net_push_constants) <= 128, "push constants beyond the guaranteed 128 bytes");
 
 struct vk_op_ssm_scan_push_constants {
     uint32_t nb02, nb03, nb12, nb13;

@@ -1047,6 +1047,7 @@ struct vk_device_struct {
     vk_pipeline pipeline_lightning_indexer_f32[GGML_TYPE_COUNT];
     // [size_idx][kda][replay] where size_idx: 0=d16, 1=d32, 2=d64, 3=d128
     vk_pipeline pipeline_gated_delta_net[4][2][2];
+    vk_pipeline pipeline_gated_delta_product; // gated delta product with a 128 x 64 state (keys x values)
     vk_pipeline pipeline_gated_delta_net_back[4][2]; // [head size][kda], null where the device cannot run it
     vk_pipeline pipeline_gated_delta_net_back_cols[4][2]; // one subgroup per column, preferred where it exists
     vk_pipeline pipeline_gated_delta_net_back_reduce;     // adds the partial sums of the cols variant

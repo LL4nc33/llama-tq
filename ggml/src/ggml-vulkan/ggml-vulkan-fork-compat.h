@@ -25,9 +25,17 @@ static inline bool ggml_rope_get_truncate(const struct ggml_tensor * a) {
 // GATED_DELTA_NET as upstream defines it: gates already activated (no ggml_gated_delta_net_set_raw_gates), the
 // state a contiguous input and the result a tensor of its own (not written into the recurrent cache)
 static inline bool ggml_vk_fork_gdn_is_upstream(const struct ggml_tensor * op) {
-    // one step per token and a square state (the gated delta product, op param 2, is not implemented here)
-    return ggml_get_op_params_i32(op, 1) == 0 && ggml_get_op_params_i32(op, 2) <= 1 && op->src[0]->ne[0] == op->src[2]->ne[0] &&
-           op->src[7] == NULL && ggml_is_contiguous(op->src[5]) && op->view_src == NULL;
+    // a gated delta product (op param 2: delta steps per token) is checked by the caller
+    return ggml_get_op_params_i32(op, 1) == 0 && op->src[7] == NULL && ggml_is_contiguous(op->src[5]) && op->view_src == NULL;
+}
+
+// the gated delta product shapes with a Vulkan pipeline: a 128 x 64 state (keys x values) with a scalar gate and no
+// replay; every other form of the op has one step per token and a square state
+static inline bool ggml_vk_fork_gdn_is_product(const struct ggml_tensor * op) {
+    return ggml_get_op_params_i32(op, 2) > 1 || op->src[0]->ne[0] != op->src[2]->ne[0];
+}
+static inline bool ggml_vk_fork_gdn_product_supported(const struct ggml_tensor * op) {
+    return op->src[0]->ne[0] == 128 && op->src[2]->ne[0] == 64 && op->src[3]->ne[0] == 1 && op->src[6] == NULL;
 }
 
 // TurboQuant KV cache types with a Vulkan implementation (SET_ROWS and flash attention)
