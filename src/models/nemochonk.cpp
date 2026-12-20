@@ -388,20 +388,46 @@ ggml_tensor * llama_model_nemochonk::graph::build_gdp(llm_graph_input_rs * inp, 
     const int64_t channels = h*(d + r*(d + v));
     GGML_ASSERT(ubatch.equal_seqs() && t*s == n_tokens);
 
-    ggml_tensor * qkv = ggml_concat(ctx0, build_lora_mm(l.wq, x), build_lora_mm(l.wk, x), 0);
-    qkv = ggml_concat(ctx0, qkv, build_lora_mm(l.wv, x), 0);
-    qkv = ggml_reshape_3d(ctx0, qkv, channels, t, s);
+    // q, k and v come from separate projections and are convolved channel by channel. A long ubatch joins each of them
+    // with its range of the conv state on its own, which saves copying them into one tensor first; a short one (decode)
+    // does the concatenation, which takes fewer kernel launches.
+    const int64_t width[3] = { h*d, h*d*r, h*v*r };
+    ggml_tensor * mixed[3];
+    int64_t       offset[3];
+    if (t > 8) {
+        std::vector<ggml_tensor *> parts = {
+            ggml_reshape_3d(ctx0, build_lora_mm(l.wq, x), width[0], t, s),
+            ggml_reshape_3d(ctx0, build_lora_mm(l.wk, x), width[1], t, s),
+            ggml_reshape_3d(ctx0, build_lora_mm(l.wv, x), width[2], t, s),
+        };
+        std::vector<ggml_tensor *> conv = build_conv_state_parts(inp, inp->mctx->get_r_l(il), parts, hparams.ssm_d_conv, il);
+        int64_t c0 = 0;
+        for (int i = 0; i < 3; ++i) {
+            ggml_tensor * w = ggml_view_2d(ctx0, l.ssm_conv1d, l.ssm_conv1d->ne[0], width[i], l.ssm_conv1d->nb[1],
+                    c0*l.ssm_conv1d->nb[1]);
+            mixed[i]  = ggml_silu(ctx0, ggml_ssm_conv(ctx0, conv[i], w));
+            offset[i] = 0;
+            c0 += width[i];
+        }
+    } else {
+        ggml_tensor * qkv = ggml_concat(ctx0, build_lora_mm(l.wq, x), build_lora_mm(l.wk, x), 0);
+        qkv = ggml_concat(ctx0, qkv, build_lora_mm(l.wv, x), 0);
+        qkv = ggml_reshape_3d(ctx0, qkv, channels, t, s);
 
-    ggml_tensor * conv  = build_conv_state(inp, inp->mctx->get_r_l(il), qkv, hparams.ssm_d_conv, channels, il);
-    ggml_tensor * mixed = ggml_silu(ctx0, ggml_ssm_conv(ctx0, conv, l.ssm_conv1d));
+        ggml_tensor * conv = build_conv_state(inp, inp->mctx->get_r_l(il), qkv, hparams.ssm_d_conv, channels, il);
+        mixed[0] = mixed[1] = mixed[2] = ggml_silu(ctx0, ggml_ssm_conv(ctx0, conv, l.ssm_conv1d));
+        offset[0] = 0;
+        offset[1] = width[0];
+        offset[2] = width[0] + width[1];
+    }
 
-    auto part = [&](int64_t offset, int64_t width, int64_t steps) {
-        return ggml_view_4d(ctx0, mixed, width, h, steps, n_tokens,
-                width*mixed->nb[0], width*h*mixed->nb[0], mixed->nb[1], offset*mixed->nb[0]);
+    auto part = [&](int i, int64_t w, int64_t steps) {
+        ggml_tensor * m = mixed[i];
+        return ggml_view_4d(ctx0, m, w, h, steps, n_tokens, w*m->nb[0], w*h*m->nb[0], m->nb[1], offset[i]*m->nb[0]);
     };
-    ggml_tensor * q     = build_gdn_l2_norm(ctx0, part(0,   d, 1), 1e-6f);
-    ggml_tensor * k     = build_gdn_l2_norm(ctx0, part(h*d, d, r), 1e-6f);
-    ggml_tensor * value = part(h*d*(1 + r), v, r);
+    ggml_tensor * q     = build_gdn_l2_norm(ctx0, part(0, d, 1), 1e-6f);
+    ggml_tensor * k     = build_gdn_l2_norm(ctx0, part(1, d, r), 1e-6f);
+    ggml_tensor * value = part(2, v, r);
 
     ggml_tensor * beta = ggml_sigmoid(ctx0, build_lora_mm(l.ssm_beta, x));
     ggml_tensor * g    = ggml_softplus(ctx0, ggml_add(ctx0, build_lora_mm(l.ssm_alpha, x), l.ssm_dt_b));

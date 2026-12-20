@@ -570,6 +570,63 @@ ggml_tensor * llm_build_delta_net_base::build_conv_state(
     return conv_input;
 }
 
+std::vector<ggml_tensor *> llm_build_delta_net_base::build_conv_state_parts(
+        llm_graph_input_rs *               inp,
+        ggml_tensor *                      conv_states_all,
+        const std::vector<ggml_tensor *> & parts,
+        int64_t                            conv_kernel_size,
+        int                                il) {
+    const auto * mctx_cur   = inp->mctx;
+    const auto   kv_head    = mctx_cur->get_head();
+    const uint32_t mem_size = mctx_cur->get_size();
+    const int64_t n_seqs    = ubatch.n_seqs;
+    const bool    keep      = keep_rs();
+    const int64_t cols      = conv_kernel_size - 1;
+
+    int64_t channels = 0;
+    for (ggml_tensor * part : parts) {
+        channels += part->ne[0];
+    }
+    GGML_ASSERT(cols*channels == (int64_t) hparams.n_embd_r());
+
+    // the cache row is [cols, channels]: a range of channels is a contiguous range of the row
+    ggml_tensor * conv_states = build_rs(inp, conv_states_all, hparams.n_embd_r(), n_seqs);
+    conv_states = ggml_reshape_3d(ctx0, conv_states, cols, channels, n_seqs);
+    cb(conv_states, "conv_states_reshaped", il);
+
+    const int64_t K        = keep ? (int64_t) cparams.n_rs_seq + 1 : 1;
+    const size_t  row_size = ggml_row_size(conv_states_all->type, cols*channels);
+
+    std::vector<ggml_tensor *> inputs;
+    int64_t c0 = 0;
+    for (ggml_tensor * part : parts) {
+        const int64_t width = part->ne[0];
+
+        ggml_tensor * state = ggml_view_3d(ctx0, conv_states, cols, width, n_seqs,
+                conv_states->nb[1], conv_states->nb[2], c0*conv_states->nb[1]);
+        ggml_tensor * input = ggml_concat(ctx0, state, ggml_transpose(ctx0, part), 0);
+        cb(input, "conv_input", il);
+
+        // the newest windows go back into this part's range of the cache row: the last one, or with rollback slots
+        // one per slot, slot s holding the window s tokens back (as build_conv_state)
+        for (int64_t t = 1; t <= K; ++t) {
+            const int64_t s_idx  = std::max<int64_t>(0, input->ne[0] - cols - K + t);
+            const int64_t s_slot = K - t;
+
+            ggml_tensor * last = ggml_view_3d(ctx0, input, cols, width, n_seqs,
+                    input->nb[1], input->nb[2], ggml_row_size(input->type, s_idx));
+            ggml_tensor * target = ggml_view_2d(ctx0, conv_states_all, cols*width, n_seqs, conv_states_all->nb[1],
+                    ((size_t) s_slot*mem_size + kv_head)*row_size + ggml_row_size(conv_states_all->type, c0*cols));
+            ggml_build_forward_expand(gf, ggml_cpy(ctx0, last, target));
+        }
+
+        inputs.push_back(input);
+        c0 += width;
+    }
+
+    return inputs;
+}
+
 ggml_tensor * llm_build_delta_net_base::build_recurrent_attn(
         llm_graph_input_rs * inp,
         ggml_tensor *        ssm_states_all,

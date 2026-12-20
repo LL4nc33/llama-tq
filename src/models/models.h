@@ -124,6 +124,16 @@ struct llm_build_delta_net_base : public llm_graph_context {
             int64_t              conv_channels,
             int                  il);
 
+    // build_conv_state for inputs that come as consecutive channel ranges of the cache row (e.g. q, k and v from
+    // separate projections): each part is joined with its share of the conv state on its own, so the parts need not
+    // be concatenated first. parts[i]: (width_i, n_seq_tokens, n_seqs); returns one conv input per part
+    std::vector<ggml_tensor *> build_conv_state_parts(
+            llm_graph_input_rs *               inp,
+            ggml_tensor *                      conv_states_all,
+            const std::vector<ggml_tensor *> & parts,
+            int64_t                            conv_kernel_size,
+            int                                il);
+
     // run delta-net attention and write the new recurrent state(s) back to ssm_states_all
     // s: (head_v_dim, head_v_dim, num_v_heads, n_seqs); returns output: (head_v_dim, num_v_heads, n_seq_tokens, n_seqs)
     ggml_tensor * build_recurrent_attn(
