@@ -581,6 +581,11 @@ static constexpr std::initializer_list<ggml_op> snake_pattern              { GGM
                                                                              GGML_OP_SQR,      GGML_OP_MUL,
                                                                              GGML_OP_ADD };
 
+// a relu-squared activation clamped by a tanh softcap: scale, tanh, scale, relu, sqr
+static constexpr std::initializer_list<ggml_op> softcap_relu_sqr_pattern   { GGML_OP_SCALE,    GGML_OP_UNARY,
+                                                                             GGML_OP_SCALE,    GGML_OP_UNARY,
+                                                                             GGML_OP_SQR };
+
 static constexpr std::initializer_list<ggml_op> topk_qsa_pattern { GGML_OP_GET_ROWS, GGML_OP_PERMUTE,
                                                                    GGML_OP_CONT,     GGML_OP_CPY,
                                                                    GGML_OP_RESHAPE,  GGML_OP_ADD,
@@ -1036,6 +1041,7 @@ struct vk_device_struct {
     vk_pipeline pipeline_out_prod_cm;     // f16 a on cooperative matrices, null without them
     vk_pipeline pipeline_out_prod_absmax; // the scale of b for pipeline_out_prod_cm
     vk_pipeline pipeline_snake_f32;
+    vk_pipeline pipeline_softcap_relu_sqr_f32;
     vk_pipeline pipeline_snake_f16;
     vk_pipeline pipeline_snake_bf16;
     vk_pipeline pipeline_pool1d_f32;
@@ -1425,6 +1431,7 @@ struct ggml_backend_vk_context {
     // QSA indexer gather+add+top_k fused into one radix-select
     bool fused_topk_qsa {};
     bool fused_hc_post_gate {};
+    bool fused_softcap_relu_sqr {};
     rms_norm_mode fused_rms_norm_mode {RMS_NORM_COUNT};
 
     // for GGML_VK_PERF_LOGGER

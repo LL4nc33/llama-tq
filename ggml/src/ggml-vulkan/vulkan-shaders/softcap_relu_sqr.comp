@@ -1,0 +1,30 @@
+#version 450
+
+// A relu-squared activation clamped by a tanh softcap, five graph nodes in one pass:
+//   d = relu(softcap * tanh(scale * a))^2
+// a and d are contiguous F32 tensors of the same shape.
+layout (binding = 0) readonly  buffer A {float data_a[];};
+layout (binding = 1) writeonly buffer D {float data_d[];};
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout (push_constant) uniform parameter {
+    uint ne0;
+    uint ne1;
+    uint ne2;
+    float scale;
+    float softcap;
+} p;
+
+void main() {
+    const uint i0 = gl_GlobalInvocationID.x;
+    const uint i1 = gl_GlobalInvocationID.y;
+    const uint i2 = gl_GlobalInvocationID.z;
+    if (i0 >= p.ne0 || i1 >= p.ne1 || i2 >= p.ne2) {
+        return;
+    }
+
+    const uint idx = i0 + p.ne0 * (i1 + p.ne1 * i2);
+    const float r = max(tanh(p.scale * data_a[idx]) * p.softcap, 0.0f);
+    data_d[idx] = r * r;
+}

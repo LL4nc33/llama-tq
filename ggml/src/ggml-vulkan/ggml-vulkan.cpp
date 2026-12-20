@@ -4477,6 +4477,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
 #endif
 
     ggml_vk_create_pipeline(device, device->pipeline_snake_f32,  "snake_f32",  snake_f32_len,  snake_f32_data,  "main", 4, sizeof(vk_op_snake_push_constants), {256, 1, 1}, {}, 1);
+    ggml_vk_create_pipeline(device, device->pipeline_softcap_relu_sqr_f32, "softcap_relu_sqr_f32", softcap_relu_sqr_f32_len, softcap_relu_sqr_f32_data, "main", 2, sizeof(vk_op_softcap_relu_sqr_push_constants), {256, 1, 1}, {}, 1);
     ggml_vk_create_pipeline(device, device->pipeline_snake_f16,  "snake_f16",  snake_f16_len,  snake_f16_data,  "main", 4, sizeof(vk_op_snake_push_constants), {256, 1, 1}, {}, 1);
     ggml_vk_create_pipeline(device, device->pipeline_snake_bf16, "snake_bf16", snake_bf16_len, snake_bf16_data, "main", 4, sizeof(vk_op_snake_push_constants), {256, 1, 1}, {}, 1);
 
@@ -14934,6 +14935,27 @@ void ggml_vk_snake_dispatch_fused(ggml_backend_vk_context * ctx, vk_context& sub
     ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, { x_buf, a_buf, inv_b_buf, dst_buf }, pc, elements);
 }
 
+// scale, tanh, scale, relu, sqr in one pass (see ggml_vk_can_fuse_softcap_relu_sqr)
+void ggml_vk_softcap_relu_sqr_dispatch_fused(ggml_backend_vk_context * ctx, vk_context& subctx, ggml_cgraph * cgraph, int node_idx) {
+    const ggml_tensor * scale0 = cgraph->nodes[node_idx + 0];
+    const ggml_tensor * scale1 = cgraph->nodes[node_idx + 2];
+    ggml_tensor *       sqr    = cgraph->nodes[node_idx + 4];
+    const ggml_tensor * x      = scale0->src[0];
+
+    vk_pipeline pipeline = ctx->device->pipeline_softcap_relu_sqr_f32;
+    ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
+
+    vk_op_softcap_relu_sqr_push_constants pc{};
+    pc.ne0     = static_cast<uint32_t>(x->ne[0]);
+    pc.ne1     = static_cast<uint32_t>(x->ne[1]);
+    pc.ne2     = static_cast<uint32_t>(x->ne[2] * x->ne[3]);
+    pc.scale   = ggml_get_op_params_f32(scale0, 0);
+    pc.softcap = ggml_get_op_params_f32(scale1, 0);
+
+    std::array<uint32_t, 3> elements = { pc.ne0, pc.ne1, pc.ne2 };
+    ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, { ggml_vk_tensor_subbuffer(ctx, x), ggml_vk_tensor_subbuffer(ctx, sqr) }, pc, elements);
+}
+
 void ggml_vk_pool_1d(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, ggml_tensor * dst) {
     uint32_t op = static_cast<uint32_t>(dst->op_params[0]);
     const int32_t k0 = dst->op_params[1];
@@ -15470,7 +15492,9 @@ bool ggml_vk_build_graph(ggml_backend_vk_context * ctx, ggml_cgraph * cgraph, in
 
         break;
     case GGML_OP_SCALE:
-        if (ctx->fused_hc_post_gate) {
+        if (ctx->fused_softcap_relu_sqr) {
+            ggml_vk_softcap_relu_sqr_dispatch_fused(ctx, compute_ctx, cgraph, node_idx);
+        } else if (ctx->fused_hc_post_gate) {
             ggml_tensor * hc_post = cgraph->nodes[node_idx + ctx->num_additional_fused_ops];
             ggml_vk_dsv4_hc_post(ctx, compute_ctx, hc_post->src[0], hc_post->src[1], hc_post->src[2], hc_post->src[3], hc_post, node);
         } else {
@@ -17198,6 +17222,23 @@ bool ggml_vk_can_fuse_rms_norm_set_rows(ggml_backend_vk_context * ctx, const str
     return true;
 }
 
+bool ggml_vk_can_fuse_softcap_relu_sqr(ggml_backend_vk_context * ctx, const struct ggml_cgraph * cgraph, int node_idx) {
+    if (ctx->device->pipeline_softcap_relu_sqr_f32 == nullptr || !ggml_can_fuse(cgraph, node_idx, softcap_relu_sqr_pattern)) {
+        return false;
+    }
+    const ggml_tensor * scale0 = cgraph->nodes[node_idx + 0];
+    const ggml_tensor * tanh   = cgraph->nodes[node_idx + 1];
+    const ggml_tensor * scale1 = cgraph->nodes[node_idx + 2];
+    const ggml_tensor * relu   = cgraph->nodes[node_idx + 3];
+    const ggml_tensor * sqr    = cgraph->nodes[node_idx + 4];
+    const ggml_tensor * x      = scale0->src[0];
+
+    return ggml_get_unary_op(tanh) == GGML_UNARY_OP_TANH && ggml_get_unary_op(relu) == GGML_UNARY_OP_RELU &&
+           ggml_get_op_params_f32(scale0, 1) == 0.0f && ggml_get_op_params_f32(scale1, 1) == 0.0f &&
+           x->type == GGML_TYPE_F32 && sqr->type == GGML_TYPE_F32 && ggml_is_contiguous(x) && ggml_is_contiguous(sqr) &&
+           ggml_are_same_shape(x, sqr) && x->ne[1] <= 65535 && x->ne[2]*x->ne[3] <= 65535;
+}
+
 bool ggml_vk_can_fuse_snake(ggml_backend_vk_context * ctx, const struct ggml_cgraph * cgraph, int node_idx) {
     GGML_UNUSED(ctx);
     if (!ggml_can_fuse(cgraph, node_idx, snake_pattern)) {
@@ -17541,6 +17582,7 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
         ctx->fused_topk_moe_scale = false;
         ctx->fused_topk_qsa = false;
         ctx->fused_hc_post_gate = false;
+        ctx->fused_softcap_relu_sqr = false;
         ctx->fused_rms_norm_mode = RMS_NORM_COUNT;
         const char *fusion_string {};
         if (!ctx->device->disable_fusion) {
@@ -17660,6 +17702,12 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
                 op_srcs_fused_elementwise[0] = false;
                 op_srcs_fused_elementwise[1] = false;
                 op_srcs_fused_elementwise[2] = false;
+            } else if (ggml_vk_can_fuse_softcap_relu_sqr(ctx, cgraph, i)) {
+                ctx->num_additional_fused_ops = 4;
+                ctx->fused_softcap_relu_sqr = true;
+                fusion_string = "SOFTCAP_RELU_SQR";
+                // each thread reads its element before writing it
+                std::fill_n(op_srcs_fused_elementwise, 5, true);
             } else if (ggml_vk_can_fuse_snake(ctx, cgraph, i)) {
                 ctx->num_additional_fused_ops = 4;
                 fusion_string = "SNAKE";
@@ -17783,6 +17831,7 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
                 ctx->fused_topk_moe_scale = false;
                 ctx->fused_topk_qsa = false;
                 ctx->fused_hc_post_gate = false;
+                ctx->fused_softcap_relu_sqr = false;
                 ctx->fused_rms_norm_mode = RMS_NORM_COUNT;
                 fusion_string = nullptr;
             }
@@ -18030,6 +18079,9 @@ void ggml_vk_graph_optimize(ggml_backend_t backend, struct ggml_cgraph * graph, 
         if (keep_pattern(snake_pattern)) {
             continue;
         }
+        if (keep_pattern(softcap_relu_sqr_pattern)) {
+            continue;
+        }
         if (keep_pattern(topk_qsa_pattern)) {
             continue;
         }
@@ -18088,6 +18140,7 @@ void ggml_vk_graph_optimize(ggml_backend_t backend, struct ggml_cgraph * graph, 
                 match_pattern(topk_moe_early_softmax, j) ||
                 match_pattern(topk_moe_late_softmax, j) ||
                 match_pattern(snake_pattern, j) ||
+                match_pattern(softcap_relu_sqr_pattern, j) ||
                 in_qsa_pattern(j) ||
                 match_pattern(rms_norm_mul_add_mul_pattern, j) ||
                 match_pattern(rms_norm_mul_add_pattern, j) ||

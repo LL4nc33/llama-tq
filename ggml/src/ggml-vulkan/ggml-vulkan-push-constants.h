@@ -837,6 +837,14 @@ struct vk_op_snake_push_constants {
     uint32_t ne1;
 };
 
+struct vk_op_softcap_relu_sqr_push_constants {
+    uint32_t ne0;
+    uint32_t ne1;
+    uint32_t ne2;
+    float    scale;
+    float    softcap;
+};
+
 struct vk_op_pool1d_push_constants {
     uint32_t IL;
     uint32_t OL;
