@@ -342,6 +342,16 @@ struct llama_layer {
     // ff MoE norms around the experts, in latent space
     struct ggml_tensor * ffn_pre_exp_norm  = nullptr;
     struct ggml_tensor * ffn_post_exp_norm = nullptr;
+    struct ggml_tensor * ffn_routed_norm   = nullptr;
+
+    // hyper-connections as plain read / write / mix weights over the streams (nemochonk)
+    struct ggml_tensor * hc_attn_read  = nullptr;
+    struct ggml_tensor * hc_attn_write = nullptr;
+    struct ggml_tensor * hc_attn_mix   = nullptr;
+    struct ggml_tensor * hc_ffn_read   = nullptr;
+    struct ggml_tensor * hc_ffn_write  = nullptr;
+    struct ggml_tensor * hc_ffn_mix    = nullptr;
+    struct ggml_tensor * hc_moe_read   = nullptr;
 
     // norm preserving residual coefficients
     struct ggml_tensor * attn_resid_alpha = nullptr;
@@ -524,6 +534,8 @@ struct llama_layer {
     // DSA (deepseek sparse attention)
     struct ggml_tensor * indexer_k_norm   = nullptr;
     struct ggml_tensor * indexer_k_norm_b = nullptr;
+    struct ggml_tensor * indexer_q_norm   = nullptr;
+    struct ggml_tensor * indexer_q_norm_b = nullptr;
     struct ggml_tensor * indexer_proj     = nullptr;
     struct ggml_tensor * indexer_attn_k   = nullptr;
     struct ggml_tensor * indexer_attn_q_b = nullptr; // note: for lora a/b, not bias
@@ -608,6 +620,7 @@ struct llama_model {
     struct ggml_tensor * tok_norm_b = nullptr;
 
     struct ggml_tensor * output_norm     = nullptr;
+    struct ggml_tensor * hc_head_read    = nullptr; // nemochonk: reads the output from the hyper-connection streams
     struct ggml_tensor * output_norm_b   = nullptr;
     struct ggml_tensor * output          = nullptr;
     struct ggml_tensor * output_b        = nullptr;

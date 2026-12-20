@@ -312,6 +312,8 @@ static llama_model * llama_model_mapping(llm_arch arch, const llama_model_params
             return new llama_model_qwen35moe(params);
         case LLM_ARCH_QWEN4EXP:
             return new llama_model_qwen4exp(params);
+        case LLM_ARCH_NEMOCHONK:
+            return new llama_model_nemochonk(params);
         case LLM_ARCH_MISTRAL3:
             return new llama_model_mistral3(params);
         case LLM_ARCH_MIMO2:
@@ -2588,7 +2590,7 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                         filter_recr = [&, n_main](int32_t il) {
                             return (uint32_t)il < n_main && hparams.is_recurrent(il);
                         };
-                    } else if (arch == LLM_ARCH_QWEN4EXP) {
+                    } else if (arch == LLM_ARCH_QWEN4EXP || arch == LLM_ARCH_NEMOCHONK) {
                         // the trunk caches its own layers; an MTP context caches only the MTP block, which has no recurrent part
                         const int32_t n_main = (int32_t) (hparams.n_layer - hparams.nextn_predict_layers);
                         const bool    mtp    = params.ctx_type == LLAMA_CONTEXT_TYPE_MTP;
@@ -2626,13 +2628,14 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                             /* unified           */ cparams.kv_unified,
                             /* filter_attn       */ std::move(filter_attn),
                             /* filter_recr       */ std::move(filter_recr));
-                    } else if (arch == LLM_ARCH_QWEN4EXP) {
-                        // QSA runs on the dense-attention layers with a compress ratio; a model without
-                        // indexer tensors gets no indexer cache at all
+                    } else if (arch == LLM_ARCH_QWEN4EXP || arch == LLM_ARCH_NEMOCHONK) {
+                        // QSA runs on the dense-attention layers with a compress ratio, the DSA of nemochonk on every
+                        // attention layer; a model without indexer tensors gets no indexer cache at all
                         llama_memory_hybrid::layer_filter_cb filter_idx = nullptr;
                         if (hparams.indexer_head_size > 0) {
-                            filter_idx = [&, filter_attn](int32_t il) {
-                                return filter_attn(il) && hparams.dsv4_compress_ratios[il] > 0;
+                            const bool per_ratio = arch == LLM_ARCH_QWEN4EXP;
+                            filter_idx = [&, filter_attn, per_ratio](int32_t il) {
+                                return filter_attn(il) && (!per_ratio || hparams.dsv4_compress_ratios[il] > 0);
                             };
                         }
 
@@ -2972,6 +2975,7 @@ llama_rope_type llama_model_rope_type(const llama_model * model) {
         case LLM_ARCH_NEMOTRON_H:
         case LLM_ARCH_NEMOTRON_H_MOE:
         case LLM_ARCH_KIMI_LINEAR:
+        case LLM_ARCH_NEMOCHONK: // no position encoding in the attention
             return LLAMA_ROPE_TYPE_NONE;
 
         // use what we call a normal RoPE, operating on pairs of consecutive head values

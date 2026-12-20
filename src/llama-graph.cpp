@@ -1428,6 +1428,14 @@ llm_graph_qkv llm_graph_context::build_qkv(
 }
 
 
+// ReLU with an optional soft limit of its input: limit*tanh(x/limit), see llama_hparams::relu_clamp
+static ggml_tensor * build_relu_clamp(ggml_context * ctx, ggml_tensor * x, float limit) {
+    if (limit > 0.0f) {
+        x = ggml_scale(ctx, ggml_tanh(ctx, ggml_scale(ctx, x, 1.0f/limit)), limit);
+    }
+    return ggml_relu(ctx, x);
+}
+
 ggml_tensor * llm_graph_context::build_ffn(
          ggml_tensor * cur,
          ggml_tensor * up,
@@ -1538,7 +1546,7 @@ ggml_tensor * llm_graph_context::build_ffn(
             } break;
         case LLM_FFN_RELU_SQR:
             {
-                cur = ggml_relu(ctx0, cur);
+                cur = build_relu_clamp(ctx0, cur, hparams.relu_clamp);
                 cb(cur, "ffn_relu", il);
 
                 cur = ggml_sqr(ctx0, cur);
@@ -1715,7 +1723,7 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
         selection_probs = ggml_add(ctx0, logits, exp_probs_b);
         cb(selection_probs, "ffn_moe_logits_biased", il);
     } else if (exp_probs_b != nullptr) {
-        selection_probs = ggml_add(ctx0, probs, exp_probs_b);
+        selection_probs = ggml_add(ctx0, hparams.router_bias_on_logits ? logits : probs, exp_probs_b);
         cb(selection_probs, "ffn_moe_probs_biased", il);
     }
 
@@ -1941,7 +1949,7 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
                 // TODO: add support for gated squared relu
                 GGML_ABORT("fatal error: gated squared relu not implemented");
             } else {
-                cur = ggml_relu(ctx0, cur);
+                cur = build_relu_clamp(ctx0, cur, hparams.relu_clamp);
                 cur = ggml_sqr(ctx0, cur);
                 cb(cur, "ffn_moe_relu_sqr", il);
             } break;
@@ -2504,7 +2512,8 @@ ggml_tensor * llm_graph_context::build_attn(
         ggml_tensor * sinks,
         ggml_tensor * v_mla, // TODO: remove
             float     kq_scale,
-            int       il) const {
+            int       il,
+        ggml_tensor * mask) const {
     GGML_ASSERT(v_mla == nullptr);
 
     if (inp->self_k_rot) {
@@ -2534,7 +2543,7 @@ ggml_tensor * llm_graph_context::build_attn(
         ggml_build_forward_expand(gf, mctx_cur->cpy_v(ctx0, v_cur, v_idxs, il));
     }
 
-    const auto & kq_mask = inp->get_kq_mask();
+    ggml_tensor * kq_mask = mask ? mask : inp->get_kq_mask();
 
     ggml_tensor * q = q_cur;
     // training reads the current rows from k_cur/v_cur, so that the gradient reaches them through the cache

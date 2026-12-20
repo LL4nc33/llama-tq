@@ -2907,7 +2907,8 @@ uint32_t llama_context::graph_max_nodes(uint32_t n_tokens) const {
         return std::max<uint32_t>(n_tokens * 80, 64u * model.n_tensors());
     }
     if (model.arch == LLM_ARCH_QWEN3NEXT || model.arch == LLM_ARCH_KIMI_LINEAR || model.arch == LLM_ARCH_QWEN35 || model.arch == LLM_ARCH_QWEN35MOE ||
-        model.arch == LLM_ARCH_QWEN4EXP || model.arch == LLM_ARCH_BAILINGMOE3 || model.arch == LLM_ARCH_NANBEIGE) {
+        model.arch == LLM_ARCH_QWEN4EXP || model.arch == LLM_ARCH_BAILINGMOE3 || model.arch == LLM_ARCH_NANBEIGE ||
+        model.arch == LLM_ARCH_NEMOCHONK) {
         return std::max<uint32_t>(n_tokens * 40, 32u * model.n_tensors());
     }
     uint32_t res = std::max<uint32_t>(1024u, 8u*model.n_tensors());

@@ -64,6 +64,7 @@ enum llama_vocab_pre_type {
     LLAMA_VOCAB_PRE_TYPE_MELLUM2         = 53,
     LLAMA_VOCAB_PRE_TYPE_LAGUNA          = 54,
     LLAMA_VOCAB_PRE_TYPE_SPARK2_5        = 55,
+    LLAMA_VOCAB_PRE_TYPE_TEKKEN_NUM3     = 56,
 };
 
 struct LLM_KV;

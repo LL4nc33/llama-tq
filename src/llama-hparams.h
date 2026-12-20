@@ -90,6 +90,7 @@ struct llama_hparams {
     uint32_t n_lora_q           = 0;
     uint32_t n_lora_kv          = 0;
     uint32_t n_ff_exp           = 0;
+    std::array<uint32_t, LLAMA_MAX_LAYERS> n_ff_exp_arr = {}; // per layer, 0 for a dense FFN (nemochonk); empty: n_ff_exp everywhere
     uint32_t n_ff_shexp         = 0;
     uint32_t n_ff_chexp         = 0;
     uint32_t n_expert_shared    = 0;
@@ -101,6 +102,8 @@ struct llama_hparams {
     float    expert_group_scale   = 0.05f;
     float    expert_weights_scale = 0.0f;
     bool     expert_weights_norm  = false;
+    bool     router_bias_on_logits = false; // the expert selection bias is added to the logits instead of the gate scores
+    float    relu_clamp            = 0.0f;  // > 0: ReLU inputs are squashed by limit*tanh(x/limit) first
     uint32_t expert_gating_func   = LLAMA_EXPERT_GATING_FUNC_TYPE_NONE;
     uint32_t moe_every_n_layers   = 0;
     uint32_t moe_latent_size      = 0;
@@ -202,6 +205,10 @@ struct llama_hparams {
     bool     hrm_prefix_lm = false;
 
     bool ssm_dt_b_c_rms = false;
+
+    // gated delta product (nemochonk): Householder steps per token and the lower bound of the decay
+    uint32_t ssm_householder_count = 0;
+    float    ssm_decay_min         = 0.0f;
 
     float f_clamp_kqv      = 0.0f;
     float f_max_alibi_bias = 0.0f;
@@ -343,6 +350,7 @@ struct llama_hparams {
     uint32_t n_head_kv(uint32_t il = 0) const;
 
     uint32_t n_ff(uint32_t il = 0) const;
+    uint32_t n_ff_exp_l(uint32_t il) const; // expert FFN width of layer il, see n_ff_exp_arr
 
     uint32_t n_gqa(uint32_t il = 0) const;
 
