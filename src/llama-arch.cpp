@@ -150,7 +150,8 @@ static const std::map<llm_arch, const char *> LLM_ARCH_NAMES = {
     { LLM_ARCH_KIMI_LINEAR,      "kimi-linear"      },
     { LLM_ARCH_DFLASH,           "dflash"           },
     { LLM_ARCH_K2_HORIZON,       "k2-horizon"       },
-    { LLM_ARCH_KOLIBRI1,         "kolibri1"         },
+    { LLM_ARCH_BIENENELFE1,      "bienenelfe1"      },
+    { LLM_ARCH_KOLIBRI1,         "kolibri1"         }, // old name of bienenelfe1, kept to load old GGUFs
     { LLM_ARCH_NANBEIGE,         "nanbeige"         },
     { LLM_ARCH_MELLUM,           "mellum"           },
     { LLM_ARCH_UNKNOWN,          "(unknown)"        },
