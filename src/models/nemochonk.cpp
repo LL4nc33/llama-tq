@@ -170,19 +170,46 @@ void llama_model_nemochonk::load_arch_tensors(llama_model_loader & ml) {
 }
 
 std::unique_ptr<llm_graph_context> llama_model_nemochonk::build_arch_graph(const llm_graph_params & params) const {
-    if (params.gtype == LLM_GRAPH_TYPE_DECODER_MTP) {
-        throw std::runtime_error("NemoChonk: MTP drafting is not supported yet");
-    }
     return std::make_unique<graph>(*this, params);
 }
 
+// the trunk, or with an MTP context the MTP block, which drafts the next token from the trunk's final hidden state
 llama_model_nemochonk::graph::graph(const llama_model & model, const llm_graph_params & params) :
     llm_build_delta_net_base(params), model(model) {
+    const bool mtp = params.gtype == LLM_GRAPH_TYPE_DECODER_MTP;
+    if (mtp && (hparams.nextn_predict_layers != 1 || !model.layers[n_layer - 1].nextn.eh_proj)) {
+        throw std::runtime_error("NemoChonk: MTP block missing, load the model with MTP enabled");
+    }
+
+    auto * inp = build_inp_mem_hybrid();
+    ggml_tensor * cur = mtp ? build_mtp(inp) : build_trunk(inp);
+
+    ggml_tensor * inp_out_ids = build_inp_out_ids();
+    if (crop_before_nextn(inp_out_ids)) {
+        cur = ggml_get_rows(ctx0, cur, inp_out_ids);
+    }
+    // the final hidden state seeds the MTP block, and the next MTP step when drafting
+    res->t_h_nextn = cur;
+    cb(cur, "h_nextn", -1);
+    if (crop_after_nextn(inp_out_ids)) {
+        cur = ggml_get_rows(ctx0, cur, inp_out_ids);
+    }
+    cb(cur, "result_norm", -1);
+    res->t_embd = cur;
+
+    cur = mtp ? build_mtp_draft_logits(model.output, model.mtp_draft_head, model.mtp_draft_ids, cur)
+              : build_lora_mm(model.output, cur);
+    cb(cur, "result_output", -1);
+    res->t_logits = cur;
+
+    ggml_build_forward_expand(gf, cur);
+}
+
+ggml_tensor * llama_model_nemochonk::graph::build_trunk(llm_graph_input_mem_hybrid * inp) {
     const int64_t n_stream = hparams.dsv4_hc_mult;
     const int     n_main   = n_layer - (int) hparams.nextn_predict_layers;
 
-    auto * inp = build_inp_mem_hybrid();
-    auto * x   = build_inp_embd(model.tok_embd);
+    ggml_tensor * x = build_inp_embd(model.tok_embd);
 
     // the residual is kept as n_stream streams [n_stream, n_embd*n_tokens]; every sublayer reads a weighted sum of
     // them and writes its output back through a mix of the streams plus a weighted copy of the output
@@ -226,21 +253,43 @@ llama_model_nemochonk::graph::graph(const llama_model & model, const llm_graph_p
         cb(streams, "l_out", il);
     }
 
-    ggml_tensor * cur = read(model.hc_head_read, model.output_norm, -1);
+    return read(model.hc_head_read, model.output_norm, -1);
+}
 
-    ggml_tensor * inp_out_ids = build_inp_out_ids();
-    if (inp_out_ids) {
-        cur = ggml_get_rows(ctx0, cur, inp_out_ids);
-    }
-    res->t_h_nextn = cur;
-    cb(cur, "result_norm", -1);
-    res->t_embd = cur;
+// one block with a plain residual: [enorm(token) ; hnorm(h)] -> eh_proj, sparse MQA, shortcut MoE
+ggml_tensor * llama_model_nemochonk::graph::build_mtp(llm_graph_input_mem_hybrid * inp) {
+    const int il = n_layer - 1;
+    const auto & l = model.layers[il];
 
-    cur = build_lora_mm(model.output, cur);
-    cb(cur, "result_output", -1);
-    res->t_logits = cur;
+    // the draft memory has no recurrent layer, but its input still has to be allocated
+    ggml_build_forward_expand(gf, inp->get_recr()->s_copy);
 
-    ggml_build_forward_expand(gf, cur);
+    auto input = std::make_unique<llm_graph_input_embd_h>(n_embd);
+    input->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
+    ggml_set_input(input->tokens);
+    input->h = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_embd, n_tokens);
+    ggml_set_input(input->h);
+    ggml_set_name(input->h, "mtp_h_input");
+    input->embd = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_embd, n_tokens);
+    ggml_set_input(input->embd);
+
+    ggml_tensor * e = ggml_get_rows(ctx0, model.tok_embd, input->tokens);
+    ggml_tensor * h = input->h;
+    res->add_input(std::move(input));
+
+    e = build_norm(e, l.nextn.enorm, nullptr, LLM_NORM_RMS, il);
+    h = build_norm(h, l.nextn.hnorm, nullptr, LLM_NORM_RMS, il);
+    ggml_tensor * x = build_lora_mm(l.nextn.eh_proj, ggml_concat(ctx0, e, h, 0));
+    cb(x, "mtp_eh_proj", il);
+
+    ggml_tensor * cur      = build_norm(x, l.attn_norm, nullptr, LLM_NORM_RMS, il);
+    ggml_tensor * residual = ggml_add(ctx0, x, build_mqa(inp, cur, il));
+
+    cur = build_norm(residual, l.ffn_norm, nullptr, LLM_NORM_RMS, il);
+    ggml_tensor * routed = l.ffn_pre_exp_norm ? build_norm(x, l.ffn_pre_exp_norm, nullptr, LLM_NORM_RMS, il) : cur;
+    cur = ggml_add(ctx0, residual, build_moe(cur, routed, il));
+
+    return build_norm(cur, l.nextn.shared_head_norm, nullptr, LLM_NORM_RMS, il);
 }
 
 ggml_tensor * llama_model_nemochonk::graph::build_mqa(llm_graph_input_mem_hybrid * inp, ggml_tensor * x, int il) {
