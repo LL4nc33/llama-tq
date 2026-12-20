@@ -374,9 +374,8 @@ ggml_tensor * llama_model_nemochonk::graph::build_indexer_mask(llm_graph_input_m
     return sel;
 }
 
-// gated delta product: each token takes ssm_householder_count delta steps with its own keys, values and betas. The
-// steps run as consecutive positions of the gated delta net: the decay acts on the first step of a token, the query
-// reads the state after its last one, and the values are padded to the square state of the op.
+// gated delta product: each token takes ssm_householder_count delta steps with its own keys, values and betas
+// (ggml_gated_delta_product); the state of a head is d_state keys by d_inner/heads values
 ggml_tensor * llama_model_nemochonk::graph::build_gdp(llm_graph_input_rs * inp, ggml_tensor * x, int il) {
     const auto & l = model.layers[il];
     const int64_t h = hparams.ssm_n_group;
@@ -410,27 +409,20 @@ ggml_tensor * llama_model_nemochonk::graph::build_gdp(llm_graph_input_rs * inp, 
         g = ggml_clamp(ctx0, g, hparams.ssm_decay_min, 0.0f);
     }
 
-    // decay on the first step, read on the last one
-    q = ggml_pad_ext(ctx0, q, 0, 0, 0, 0, r - 1, 0, 0, 0);
-    g = ggml_pad(ctx0, ggml_reshape_3d(ctx0, g, h, 1, n_tokens), 0, r - 1, 0, 0);
-
-    // the delta net op expects a square state
-    value = ggml_pad(ctx0, value, d - v, 0, 0, 0);
-
+    // the delta product op takes the steps as consecutive positions of k, v and beta; it decays the state before the
+    // first step of a token and reads it with q after the last one, so q and g have one position per token
     ggml_tensor * states = inp->mctx->get_s_l(il);
-    ggml_tensor * state  = ggml_reshape_4d(ctx0, build_gdn_state(inp, states, s), d, d, h, s);
+    ggml_tensor * state  = ggml_reshape_4d(ctx0, build_gdn_state(inp, states, s), d, v, h, s);
     gdn_steps = r;
     ggml_tensor * out = build_recurrent_attn(inp, states,
-            ggml_reshape_4d(ctx0, q,     d, h, t*r, s),
-            ggml_reshape_4d(ctx0, k,     d, h, t*r, s),
-            ggml_reshape_4d(ctx0, value, d, h, t*r, s),
-            ggml_reshape_4d(ctx0, g,     1, h, t*r, s),
-            ggml_reshape_4d(ctx0, beta,  1, h, t*r, s), state, il);
+            ggml_reshape_4d(ctx0, q,                       d, h, t,   s),
+            ggml_reshape_4d(ctx0, k,                       d, h, t*r, s),
+            ggml_reshape_4d(ctx0, ggml_cont(ctx0, value),  v, h, t*r, s),
+            ggml_reshape_4d(ctx0, g,                       1, h, t,   s),
+            ggml_reshape_4d(ctx0, beta,                    1, h, t*r, s), state, il);
     gdn_steps = 1;
 
-    // the output of the last step of each token, without the value padding
-    out = ggml_view_3d(ctx0, out, v, h, n_tokens, out->nb[1], r*out->nb[2], (r - 1)*out->nb[2]);
-    out = ggml_cont_2d(ctx0, out, v*h, n_tokens);
+    out = ggml_reshape_2d(ctx0, out, v*h, n_tokens);
     out = ggml_mul(ctx0, out, ggml_silu(ctx0, build_lora_mm(l.wqkv_gate, x)));
     out = ggml_rms_norm(ctx0, ggml_reshape_3d(ctx0, out, v, h, n_tokens), hparams.f_norm_rms_eps);
     out = ggml_mul(ctx0, ggml_reshape_2d(ctx0, out, v*h, n_tokens), l.ssm_norm);

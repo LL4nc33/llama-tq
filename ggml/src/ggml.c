@@ -6666,6 +6666,20 @@ struct ggml_tensor * ggml_gated_delta_net(
         struct ggml_tensor  * beta,
         struct ggml_tensor  * state,
         int64_t               K) {
+    GGML_ASSERT(q->ne[0] == v->ne[0]);
+    return ggml_gated_delta_product(ctx, q, k, v, g, beta, state, K, 1);
+}
+
+struct ggml_tensor * ggml_gated_delta_product(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * q,
+        struct ggml_tensor  * k,
+        struct ggml_tensor  * v,
+        struct ggml_tensor  * g,
+        struct ggml_tensor  * beta,
+        struct ggml_tensor  * state,
+        int64_t               K,
+        int64_t               steps) {
     GGML_ASSERT(ggml_is_contiguous_rows(q));
     GGML_ASSERT(ggml_is_contiguous_rows(k));
     GGML_ASSERT(ggml_is_contiguous_rows(v));
@@ -6680,26 +6694,32 @@ struct ggml_tensor * ggml_gated_delta_net(
     GGML_ASSERT(beta->type == GGML_TYPE_F32);
     GGML_ASSERT(state->type == GGML_TYPE_F32);
 
+    const int64_t S_k      = q->ne[0];
     const int64_t S_v      = v->ne[0];
     const int64_t H        = v->ne[1];
-    const int64_t n_tokens = v->ne[2];
     const int64_t n_seqs   = v->ne[3];
+    GGML_ASSERT(steps >= 1 && v->ne[2] % steps == 0);
+    const int64_t n_tokens = v->ne[2] / steps;
 
-    // gate: scalar [1, H, T, B] or vector [S_v, H, T, B] (KDA)
-    GGML_ASSERT(g->ne[0] == 1 || g->ne[0] == S_v);
-    GGML_ASSERT(beta->ne[0] == 1);
+    GGML_ASSERT(k->ne[0] == S_k && k->ne[2] == n_tokens*steps && q->ne[2] == n_tokens);
 
-    // state holds the initial state s0 only: [S_v, S_v, H, n_seqs]. K (snapshot slot count) is an op param.
-    GGML_ASSERT(state->ne[0] == S_v);
+    // gate: scalar [1, H, T, B] or vector [S_v, H, T, B] (KDA, square state and one step only)
+    GGML_ASSERT(g->ne[0] == 1 || (g->ne[0] == S_v && S_k == S_v && steps == 1));
+    GGML_ASSERT(g->ne[2] == n_tokens);
+    GGML_ASSERT(beta->ne[0] == 1 && beta->ne[2] == n_tokens*steps);
+
+    // state holds the initial state s0 only: [S_k, S_v, H, n_seqs]. K (snapshot slot count) is an op param.
+    GGML_ASSERT(state->ne[0] == S_k);
     GGML_ASSERT(state->ne[1] == S_v);
     GGML_ASSERT(state->ne[2] == H);
     GGML_ASSERT(state->ne[3] == n_seqs);
     GGML_ASSERT(K >= 1);
-    const int64_t state_rows = K * S_v * n_seqs;
+    const int64_t state_rows = K * S_k * n_seqs;
     const int64_t ne[4] = { S_v * H, n_tokens * n_seqs + state_rows, 1, 1 };
     struct ggml_tensor * result = ggml_new_tensor(ctx, GGML_TYPE_F32, 4, ne);
 
     ggml_set_op_params_i32(result, 0, (int32_t) K);
+    ggml_set_op_params_i32(result, 2, (int32_t) steps);
 
     result->op     = GGML_OP_GATED_DELTA_NET;
     result->src[0] = q;
@@ -6754,6 +6774,7 @@ void ggml_gated_delta_net_set_raw_gates(
         struct ggml_tensor  * a) {
     GGML_ASSERT(gdn->op == GGML_OP_GATED_DELTA_NET);
     GGML_ASSERT(gdn->src[3]->ne[0] == 1); // scalar gate
+    GGML_ASSERT(ggml_get_op_params_i32(gdn, 2) <= 1); // one step per token
 
     const int64_t H = gdn->src[2]->ne[1];
 

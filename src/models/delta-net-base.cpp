@@ -394,29 +394,29 @@ std::pair<ggml_tensor *, ggml_tensor *> llm_build_delta_net_base::build_delta_ne
     const int64_t H_k      = q->ne[1];
     const int64_t n_tokens = q->ne[2];
     const int64_t n_seqs   = q->ne[3];
+    const int64_t r        = gdn_steps; // delta steps per token, see ggml_gated_delta_product
 
     const int64_t S_v = v->ne[0];
     const int64_t H_v = v->ne[1];
 
-    GGML_ASSERT(S_k == S_v);
+    GGML_ASSERT(S_k == S_v || r > 1);
     GGML_ASSERT(H_v % H_k == 0);
 
-    GGML_ASSERT(q->ne[0] == S_k && q->ne[1] == H_k && q->ne[2] == n_tokens && q->ne[3] == n_seqs);
-    GGML_ASSERT(k->ne[0] == S_k && k->ne[1] == H_k && k->ne[2] == n_tokens && k->ne[3] == n_seqs);
-    GGML_ASSERT(v->ne[0] == S_v && v->ne[1] == H_v && v->ne[2] == n_tokens && v->ne[3] == n_seqs);
+    GGML_ASSERT(q->ne[0] == S_k && q->ne[1] == H_k && q->ne[2] == n_tokens   && q->ne[3] == n_seqs);
+    GGML_ASSERT(k->ne[0] == S_k && k->ne[1] == H_k && k->ne[2] == n_tokens*r && k->ne[3] == n_seqs);
+    GGML_ASSERT(v->ne[0] == S_v && v->ne[1] == H_v && v->ne[2] == n_tokens*r && v->ne[3] == n_seqs);
 
     GGML_ASSERT(g->ne[0] == 1   || g->ne[0] == S_v);
-    GGML_ASSERT(                   g->ne[1] == H_v && g->ne[2] == n_tokens && g->ne[3] == n_seqs);
-    GGML_ASSERT(b->ne[0] == 1   && b->ne[1] == H_v && b->ne[2] == n_tokens && b->ne[3] == n_seqs);
-    GGML_ASSERT(s->ne[0] == S_v && s->ne[1] == S_v && s->ne[2] == H_v      && s->ne[3] == n_seqs);
+    GGML_ASSERT(                   g->ne[1] == H_v && g->ne[2] == n_tokens   && g->ne[3] == n_seqs);
+    GGML_ASSERT(b->ne[0] == 1   && b->ne[1] == H_v && b->ne[2] == n_tokens*r && b->ne[3] == n_seqs);
+    GGML_ASSERT(s->ne[0] == S_k && s->ne[1] == S_v && s->ne[2] == H_v        && s->ne[3] == n_seqs);
 
-    // K=1: output carries the final state only. state s is 4D [S_v, S_v, H_v, n_seqs].
-    ggml_tensor * result = ggml_gated_delta_net(ctx0, q, k, v, g, b, s, /*K=*/1);
+    // K=1: output carries the final state only. state s is 4D [S_k, S_v, H_v, n_seqs].
+    ggml_tensor * result = ggml_gated_delta_product(ctx0, q, k, v, g, b, s, /*K=*/1, r);
     if (gdn_raw_a) {
         ggml_gated_delta_net_set_raw_gates(result, gdn_raw_dt, gdn_raw_a);
     }
-    // named by the tokens per sequence: a gated delta product runs several op positions for one token
-    if (ubatch.n_seq_tokens == 1) {
+    if (n_tokens == 1) {
         cb(result, LLAMA_TENSOR_NAME_FGDN_AR, il);
     } else {
         cb(result, LLAMA_TENSOR_NAME_FGDN_CH, il);
@@ -429,10 +429,10 @@ std::pair<ggml_tensor *, ggml_tensor *> llm_build_delta_net_base::build_delta_ne
             ggml_row_size(result->type, S_v * H_v * n_tokens), 0);
 
     ggml_tensor * new_state = ggml_view_4d(ctx0, result,
-            S_v, S_v, H_v, n_seqs,
-            ggml_row_size(result->type, S_v),
-            ggml_row_size(result->type, S_v * S_v),
-            ggml_row_size(result->type, S_v * S_v * H_v),
+            S_k, S_v, H_v, n_seqs,
+            ggml_row_size(result->type, S_k),
+            ggml_row_size(result->type, S_k * S_v),
+            ggml_row_size(result->type, S_k * S_v * H_v),
             ggml_row_size(result->type, S_v * H_v * n_tokens * n_seqs));
 
     return {output, new_state};
@@ -446,16 +446,24 @@ std::pair<ggml_tensor *, ggml_tensor *> llm_build_delta_net_base::build_delta_ne
         ggml_tensor * b,
         ggml_tensor * s,
         int           il) {
-    // one token per sequence takes the autoregressive settings; a gated delta product still hands the op several
-    // positions for it, which the unfused path handles in chunks
-    const bool ar = ubatch.n_seq_tokens == 1;
+    const int64_t n_seq_tokens = q->ne[2];
 
-    if (ar ? cparams.fused_gdn_ar : cparams.fused_gdn_ch) {
+    // the gated delta product exists as the fused op only
+    if (gdn_steps > 1) {
         return build_delta_net_fused(q, k, v, g, b, s, il);
     }
-    if (q->ne[2] == 1) {
+
+    if (n_seq_tokens == 1) {
+        if (cparams.fused_gdn_ar) {
+            return build_delta_net_fused(q, k, v, g, b, s, il);
+        }
         return build_delta_net_autoregressive(q, k, v, g, b, s, il);
     }
+
+    if (cparams.fused_gdn_ch) {
+        return build_delta_net_fused(q, k, v, g, b, s, il);
+    }
+
     return build_delta_net_chunking(q, k, v, g, b, s, il);
 }
 
@@ -576,7 +584,8 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn(
     const auto   kv_head    = mctx_cur->get_head();
     const uint32_t mem_size = mctx_cur->get_size();
 
-    const int64_t S_v          = s->ne[0];
+    const int64_t S_k          = s->ne[0];
+    const int64_t S_v          = s->ne[1];
     const int64_t H_v          = s->ne[2];
     const int64_t n_seqs       = s->ne[3];
     const int64_t n_seq_tokens = q->ne[2];
@@ -596,17 +605,15 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn(
         return output;
     }
 
-    const int64_t D = S_v * S_v * H_v;
+    const int64_t D = S_k * S_v * H_v;
     const int64_t K = (int64_t) cparams.n_rs_seq + 1;
-    const int64_t r = gdn_steps;
-    GGML_ASSERT(n_seq_tokens % r == 0);
 
-    // state s is 4D [S_v, S_v, H_v, n_seqs]; K snapshot slots per token are written into the output.
-    ggml_tensor * gdn_out = ggml_gated_delta_net(ctx0, q, k, v, g, b, s, K*r);
+    // state s is 4D [S_k, S_v, H_v, n_seqs]; K snapshot slots are written into the output.
+    ggml_tensor * gdn_out = ggml_gated_delta_product(ctx0, q, k, v, g, b, s, K, gdn_steps);
     if (gdn_raw_a) {
         ggml_gated_delta_net_set_raw_gates(gdn_out, gdn_raw_dt, gdn_raw_a);
     }
-    if (ubatch.n_seq_tokens > 1) {
+    if (n_seq_tokens > 1) {
         cb(gdn_out, LLAMA_TENSOR_NAME_FGDN_CH, il);
     } else {
         cb(gdn_out, LLAMA_TENSOR_NAME_FGDN_AR, il);
@@ -624,25 +631,18 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn(
 
     const size_t row_size = hparams.n_embd_s() * ggml_element_size(ssm_states_all);
 
-    // op writes the last min(n_seq_tokens, K) snapshots per token; trailing slots are left unwritten
-    const int64_t n_written = std::min<int64_t>(n_seq_tokens / r, K);
+    // op writes the last min(n_seq_tokens, K) snapshots; trailing slots are left unwritten
+    const int64_t n_written = std::min<int64_t>(n_seq_tokens, K);
 
     // write the produced snapshots into the recurrent cache (snapshot slot i -> rollback group i). The snapshots are
-    // viewed per head ([S_v, S_v, H_v, n_seqs*n_written], as the single state of build_delta_net_fused) so that a tensor
+    // viewed per head ([S_k, S_v, H_v, n_seqs*n_written], as the single state of build_delta_net_fused) so that a tensor
     // split along the heads can take its share; the slots follow each other, so it is the same memory as a flat view.
-    // with several op positions per token, slot s*r holds the state s tokens back
-    ggml_tensor * src = r == 1
-        ? ggml_view_4d(ctx0, gdn_out,
-            S_v, S_v, H_v, n_seqs * n_written,
-            ggml_row_size(gdn_out->type, S_v),
-            ggml_row_size(gdn_out->type, S_v * S_v),
-            ggml_row_size(gdn_out->type, D),
-            ggml_row_size(gdn_out->type, attn_score_elems))
-        : ggml_view_3d(ctx0, gdn_out,
-            D, n_seqs, n_written,
-            ggml_row_size(gdn_out->type, D),
-            ggml_row_size(gdn_out->type, r * D * n_seqs),
-            ggml_row_size(gdn_out->type, attn_score_elems));
+    ggml_tensor * src = ggml_view_4d(ctx0, gdn_out,
+        S_k, S_v, H_v, n_seqs * n_written,
+        ggml_row_size(gdn_out->type, S_k),
+        ggml_row_size(gdn_out->type, S_k * S_v),
+        ggml_row_size(gdn_out->type, D),
+        ggml_row_size(gdn_out->type, attn_score_elems));
 
     ggml_tensor * dst = ggml_view_3d(ctx0, ssm_states_all,
         D, n_seqs, n_written,

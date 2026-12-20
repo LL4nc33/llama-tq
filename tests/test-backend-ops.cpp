@@ -5098,6 +5098,62 @@ struct test_gated_delta_net_back : public test_case {
     }
 };
 
+// GGML_OP_GATED_DELTA_NET as a gated delta product: several delta steps per token and a non-square state
+struct test_gated_delta_product : public test_case {
+    const int64_t head_count;
+    const int64_t S_k;
+    const int64_t S_v;
+    const int64_t n_seq_tokens;
+    const int64_t n_seqs;
+    const int64_t steps;
+    const int64_t K;
+
+    std::string vars() override {
+        return VARS_TO_STR7(head_count, S_k, S_v, n_seq_tokens, n_seqs, steps, K);
+    }
+
+    std::string op_desc(ggml_tensor * t) override {
+        GGML_UNUSED(t);
+        return "GATED_DELTA_NET";
+    }
+
+    test_gated_delta_product(int64_t head_count = 4, int64_t S_k = 128, int64_t S_v = 64, int64_t n_seq_tokens = 3,
+            int64_t n_seqs = 1, int64_t steps = 3, int64_t K = 1)
+        : head_count(head_count), S_k(S_k), S_v(S_v), n_seq_tokens(n_seq_tokens), n_seqs(n_seqs), steps(steps), K(K) {}
+
+    ggml_tensor * build_graph(ggml_context * ctx) override {
+        const int64_t T = n_seq_tokens;
+        ggml_tensor * q    = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S_k, head_count, T,       n_seqs);
+        ggml_tensor * k    = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S_k, head_count, T*steps, n_seqs);
+        ggml_tensor * v    = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S_v, head_count, T*steps, n_seqs);
+        ggml_tensor * g    = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 1,   head_count, T,       n_seqs);
+        ggml_tensor * beta = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 1,   head_count, T*steps, n_seqs);
+        ggml_tensor * s    = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S_k, S_v, head_count, n_seqs);
+        ggml_set_name(k, "k");
+        ggml_set_name(g, "g");
+        ggml_set_name(beta, "beta");
+        ggml_tensor * out = ggml_gated_delta_product(ctx, q, k, v, g, beta, s, K, steps);
+        ggml_set_name(out, "out");
+        return out;
+    }
+
+    void initialize_tensors(ggml_context * ctx) override {
+        for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != NULL; t = ggml_get_next_tensor(ctx, t)) {
+            if (strcmp(t->name, "g") == 0) {
+                init_tensor_uniform(t, -0.5f, -0.05f); // decay
+            } else if (strcmp(t->name, "beta") == 0) {
+                init_tensor_uniform(t, 0.1f, 0.9f);
+            } else if (strcmp(t->name, "k") == 0) {
+                // keys of about unit norm keep the Householder steps contractive
+                const float a = 1.5f/sqrtf((float) S_k);
+                init_tensor_uniform(t, -a, a);
+            } else {
+                init_tensor_uniform(t, -0.5f, 0.5f);
+            }
+        }
+    }
+};
+
 struct test_gated_delta_net : public test_case {
     const ggml_type type;
 
@@ -11596,6 +11652,16 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     }
     test_cases.emplace_back(new test_gated_delta_net_back(4, 128, 64, 2, 2, false));
     test_cases.emplace_back(new test_gated_delta_net(GGML_TYPE_F32, 32, 128, 1, 1));
+    // gated delta product: Householder steps per token, non-square state, rollback slots
+    for (int64_t n_tokens : {1, 2, 17}) {
+        for (int64_t n_seqs : {1, 2}) {
+            test_cases.emplace_back(new test_gated_delta_product(4, 128, 64, n_tokens, n_seqs, 3, 1));
+            test_cases.emplace_back(new test_gated_delta_product(4, 128, 64, n_tokens, n_seqs, 3, 3));
+            test_cases.emplace_back(new test_gated_delta_product(4, 128, 64, n_tokens, n_seqs, 1, 1));
+            test_cases.emplace_back(new test_gated_delta_product(4,  64, 64, n_tokens, n_seqs, 2, 1));
+            test_cases.emplace_back(new test_gated_delta_product(4, 128, 128, n_tokens, n_seqs, 3, 2));
+        }
+    }
     // gate activations folded into the op, with and without rollback slots and a gathered state
     for (int64_t n_tokens : {1, 5}) {
         test_cases.emplace_back(new test_gated_delta_net(GGML_TYPE_F32, 16, 64,  n_tokens, 1, 2, false, false, 1, false, true));

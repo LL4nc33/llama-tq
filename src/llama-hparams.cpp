@@ -211,11 +211,6 @@ uint32_t llama_hparams::n_embd_s() const {
         return n_embd_head_kda * n_embd_head_kda * n_head();  // 128 * 128 * 32 = 524288
     }
 
-    if (ssm_householder_count != 0) {
-        // gated delta product: a d_state x d_state state per head; the values are padded to d_state
-        return ssm_d_state * ssm_d_state * ssm_n_group;
-    }
-
     // corresponds to Mamba's ssm_states size
     return ssm_d_state * ssm_d_inner;
 }

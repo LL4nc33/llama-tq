@@ -111,8 +111,7 @@ struct llm_build_delta_net_base : public llm_graph_context {
     ggml_tensor * gdn_raw_dt = nullptr;
     ggml_tensor * gdn_raw_a  = nullptr;
 
-    // op positions per token of the layer being built: a gated delta product runs its Householder steps as
-    // consecutive positions, so its rollback snapshots are every gdn_steps-th state
+    // delta steps per token of the layer being built (ggml_gated_delta_product), 1 for a gated delta net
     int64_t gdn_steps = 1;
 
     // read conv state from cache, concat with qkv_mixed, write back (single slot or per-token)

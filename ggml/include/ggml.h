@@ -2730,6 +2730,28 @@ extern "C" {
             struct ggml_tensor  * state,
             int64_t               K);
 
+    // gated delta product: every token takes `steps` delta steps (Householder factors), each with its own key, value
+    // and beta; the gate decays the state once per token, before its first step, and the query reads it after the last
+    // step. The state may be non-square, with S_k rows (keys) per value column:
+    //   q     : [S_k, H_k, n_tokens,       n_seqs]
+    //   k     : [S_k, H_k, n_tokens*steps, n_seqs]
+    //   v     : [S_v, H_v, n_tokens*steps, n_seqs]
+    //   g     : [1,   H_v, n_tokens,       n_seqs] (scalar gate)
+    //   beta  : [1,   H_v, n_tokens*steps, n_seqs]
+    //   state : [S_k, S_v, H_v, n_seqs]
+    // the output is laid out as for ggml_gated_delta_net, with one row per token and K snapshots of S_k*S_v*H_v per
+    // sequence; ggml_gated_delta_net is the case steps == 1 with a square state
+    GGML_API struct ggml_tensor * ggml_gated_delta_product(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * q,
+            struct ggml_tensor  * k,
+            struct ggml_tensor  * v,
+            struct ggml_tensor  * g,
+            struct ggml_tensor  * beta,
+            struct ggml_tensor  * state,
+            int64_t               K,
+            int64_t               steps);
+
     // backward pass of ggml_gated_delta_net (K == 1, no raw gates): grad is the gradient of its result.
     // Returns one F32 buffer [dq | dk | dv | dg | dbeta]; dq and dk are per value head (shape of v),
     // the caller sums them over the value heads that share a q/k head

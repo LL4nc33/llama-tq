@@ -4742,7 +4742,7 @@ static bool ggml_cuda_try_gdn_gather_skip(ggml_backend_cuda_context & ctx, const
         const ggml_tensor * n = cgraph->nodes[j];
         if (n->op == GGML_OP_GATED_DELTA_NET && n->src[5] == cur) {
             const ggml_tensor * v = n->src[2];
-            const int64_t       D = v->ne[0] * v->ne[0] * v->ne[1];
+            const int64_t       D = n->src[0]->ne[0] * v->ne[0] * v->ne[1];
             // one sequence; the op reads only the initial state s0, whatever its snapshot count
             if (gr->ne[0] != D || v->ne[3] != 1 || ggml_nelements(cur) != D) {
                 return false;
@@ -4789,11 +4789,13 @@ static int ggml_cuda_try_gdn_scatter_skip(ggml_backend_cuda_context & ctx, const
     }
 
     const ggml_tensor * v         = gdn->src[2];
+    const int64_t       steps     = std::max<int64_t>(1, ggml_get_op_params_i32(gdn, 2));
+    const int64_t       S_k       = gdn->src[0]->ne[0];
     const int64_t       S_v       = v->ne[0];
     const int64_t       H         = v->ne[1];
-    const int64_t       n_tokens  = v->ne[2];
+    const int64_t       n_tokens  = v->ne[2] / steps;
     const int64_t       n_seqs    = v->ne[3];
-    const int64_t       D         = S_v * S_v * H;
+    const int64_t       D         = S_k * S_v * H;
     const int64_t       n_written = std::min<int64_t>(n_tokens, ggml_get_op_params_i32(gdn, 0));
     const size_t        tail_offs = ggml_row_size(GGML_TYPE_F32, S_v * H * n_tokens * n_seqs);
 
@@ -6350,8 +6352,8 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
 #ifdef GGML_USE_MUSA
             return false;
 #else
-            // the kernel is instantiated for these head sizes only (launch_gated_delta_net)
-            return op->src[2]->ne[0] == 16 || op->src[2]->ne[0] == 32 || op->src[2]->ne[0] == 64 || op->src[2]->ne[0] == 128;
+            // the kernel is instantiated for these state shapes only (launch_gated_delta_net)
+            return ggml_cuda_gated_delta_net_supported(op->src[0]->ne[0], op->src[2]->ne[0]);
 #endif // GGML_USE_MUSA
         case GGML_OP_FLASH_ATTN_EXT:
             return ggml_cuda_flash_attn_ext_supported(dev_ctx->device, op);

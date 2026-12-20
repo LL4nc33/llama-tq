@@ -11148,6 +11148,7 @@ void ggml_compute_forward_solve_tri(const struct ggml_compute_params * params, s
 }
 
 // ggml_compute_forward_gated_delta_net
+// one (head, sequence) per row ir; with steps > 1 a token takes several delta steps (see ggml_gated_delta_product)
 static void ggml_compute_forward_gated_delta_net_one_chunk(
     const ggml_compute_params * params,
     ggml_tensor * dst,
@@ -11161,9 +11162,11 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
     ggml_tensor * src_beta  = dst->src[4];
     ggml_tensor * src_state = dst->src[5];
 
+    const int64_t steps    = std::max<int64_t>(1, ggml_get_op_params_i32(dst, 2));
+    const int64_t S_k      = src_q->ne[0];
     const int64_t S_v      = src_v->ne[0];
     const int64_t H        = src_v->ne[1];
-    const int64_t n_tokens = src_v->ne[2];
+    const int64_t n_tokens = src_v->ne[2] / steps;
     const int64_t n_seqs   = src_v->ne[3];
 
     GGML_ASSERT(ggml_is_contiguous_rows(src_q));
@@ -11186,7 +11189,8 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
     GGML_TENSOR_LOCALS(size_t,  nbg, src_g, nb);
     GGML_TENSOR_LOCALS(size_t,  nbb, src_beta, nb);
 
-    const bool kda = (neg0 == S_v);
+    const bool kda = (neg0 == S_v && S_v > 1);
+    GGML_ASSERT(!kda || (S_k == S_v && steps == 1));
 
     // gate activations folded in (ggml_gated_delta_net_set_raw_gates)
     const bool    raw    = ggml_get_op_params_i32(dst, 1) != 0;
@@ -11194,13 +11198,14 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
     const float * raw_a  = raw ? (const float *) dst->src[8]->data : nullptr;
     GGML_ASSERT(!raw || !kda);
 
-    // K (snapshot slot count) is an op param; state holds s0 only [S_v, S_v, H, n_seqs].
+    // K (snapshot slot count) is an op param; state holds s0 only [S_k, S_v, H, n_seqs].
     const int64_t K = ggml_get_op_params_i32(dst, 0);
     GGML_ASSERT(K >= 1);
     // per-seq stride in floats (seq s starts at state + s * seq_stride)
     const int64_t state_seq_stride = src_state->nb[3] / sizeof(float);
+    const int64_t SS = S_k * S_v; // one head's state
 
-    const int64_t per_thread = S_v + (K > 1 ? S_v * S_v : 0);
+    const int64_t per_thread = S_v + (K > 1 ? SS : 0);
     const int ith = params->ith;
 
     float * delta       = (float *)params->wdata + ith * per_thread + CACHE_LINE_SIZE_F32;
@@ -11208,9 +11213,9 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
 
     // output layout: [attn_scores | new_states]
     // attn_scores: S_v * H * n_tokens * n_seqs    floats
-    // new_states:  S_v * S_v * H * n_seqs * K     floats  (K snapshot slots; last min(n_tokens, K))
+    // new_states:  SS * H * n_seqs * K             floats  (K snapshot slots; last min(n_tokens, K))
     const int64_t attn_score_elems    = S_v * H * n_tokens * n_seqs;
-    const int64_t state_size_per_snap = S_v * S_v * H * n_seqs;
+    const int64_t state_size_per_snap = SS * H * n_seqs;
     float * attn_out_base  = (float *)dst->data;
     float * state_out_base = (float *)dst->data + attn_score_elems;
 
@@ -11219,12 +11224,10 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
 
     const float * state_in_base = (const float *)src_state->data;
 
-  //const int64_t rq1 = nev1 / neq1;
-  //const int64_t rk1 = nev1 / nek1;
     const int64_t rq3 = nev3 / neq3;
     const int64_t rk3 = nev3 / nek3;
 
-    const float scale = 1.0f / sqrtf((float) S_v);
+    const float scale = 1.0f / sqrtf((float) S_k);
 
     for (int64_t ir = ir0; ir < ir1; ++ir) {
         const int64_t iv1 = ir % H; // head_index
@@ -11240,29 +11243,20 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
         // For K>1, work in scratch and copy out per-token when the slot is in range.
         float * s_out = (K > 1)
             ? state_work
-            : state_out_base + (iv3 * H + iv1) * S_v * S_v;
+            : state_out_base + (iv3 * H + iv1) * SS;
 
         // copy input state into the working buffer and operate in-place
-        // state layout [S_v, S_v, H, n_seqs]: seq iv3 starts at iv3 * state_seq_stride.
-        const float * s_in = state_in_base + iv3 * state_seq_stride + iv1 * S_v * S_v;
-        memcpy(s_out, s_in, S_v * S_v * sizeof(float));
+        const float * s_in = state_in_base + iv3 * state_seq_stride + iv1 * SS;
+        memcpy(s_out, s_in, SS * sizeof(float));
 
         // attn output pointer for first token of this (head, seq)
         float * attn_data = attn_out_base + (iv3 * n_tokens * H + iv1) * S_v;
 
         for (int64_t t = 0; t < n_tokens; t++) {
             const float * q_d = (const float *)((const char *)src_q->data + iq3 * nbq3 + t * nbq2 + iq1 * nbq1);
-            const float * k_d = (const float *)((const char *)src_k->data + ik3 * nbk3 + t * nbk2 + ik1 * nbk1);
-            const float * v_d = (const float *)((const char *)src_v->data + iv3 * nbv3 + t * nbv2 + iv1 * nbv1);
+            const float * g_d = (const float *)((const char *)src_g->data + iv3 * nbg3 + t * nbg2 + iv1 * nbg1);
 
-            float beta_val = *(const float *)((const char *)src_beta->data + iv3 * nbb3 + t * nbb2 + iv1 * nbb1);
-            if (raw_a) {
-                beta_val = 1.f / (1.f + expf(-beta_val));
-            }
-            const float * g_d    =  (const float *)((const char *)src_g->data    + iv3 * nbg3 + t * nbg2 + iv1 * nbg1);
-
-            // state is stored transposed: s_out[j*S_v + i] = S[i][j]
-            // so row j of s_out = column j of S (contiguous access)
+            // state is stored transposed: s_out[j*S_k + i] = S[i][j], row j of s_out = column j of S
 
             if (kda) {
                 // precompute exp(g) into delta scratch (reused below)
@@ -11280,25 +11274,36 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
                     const float x = g_val + raw_dt[iv1];
                     g_val = ((x > 20.0f) ? x : logf(1.0f + expf(x))) * raw_a[iv1];
                 }
-                ggml_vec_scale_f32(S_v * S_v, s_out, expf(g_val));
+                ggml_vec_scale_f32(SS, s_out, expf(g_val));
             }
 
-            // delta[j] = sum_i S[i][j] * k[i] = dot(row j of M, k)
-            for (int64_t j = 0; j < S_v; ++j) {
-                float sum = 0.0f;
-                ggml_vec_dot_f32(S_v, &sum, 0, &s_out[j * S_v], 0, k_d, 0, 1);
-                delta[j] = (v_d[j] - sum) * beta_val;
-            }
+            for (int64_t r = 0; r < steps; r++) {
+                const int64_t p = t * steps + r; // position of this step
+                const float * k_d = (const float *)((const char *)src_k->data + ik3 * nbk3 + p * nbk2 + ik1 * nbk1);
+                const float * v_d = (const float *)((const char *)src_v->data + iv3 * nbv3 + p * nbv2 + iv1 * nbv1);
 
-            // outer product: S[i][j] += k[i] * delta[j] => M[j][i] += delta[j] * k[i]
-            for (int64_t j = 0; j < S_v; ++j) {
-                ggml_vec_mad_f32(S_v, &s_out[j * S_v], k_d, delta[j]);
+                float beta_val = *(const float *)((const char *)src_beta->data + iv3 * nbb3 + p * nbb2 + iv1 * nbb1);
+                if (raw_a) {
+                    beta_val = 1.f / (1.f + expf(-beta_val));
+                }
+
+                // delta[j] = (v[j] - sum_i S[i][j] * k[i]) * beta
+                for (int64_t j = 0; j < S_v; ++j) {
+                    float sum = 0.0f;
+                    ggml_vec_dot_f32(S_k, &sum, 0, &s_out[j * S_k], 0, k_d, 0, 1);
+                    delta[j] = (v_d[j] - sum) * beta_val;
+                }
+
+                // outer product: S[i][j] += k[i] * delta[j] => M[j][i] += delta[j] * k[i]
+                for (int64_t j = 0; j < S_v; ++j) {
+                    ggml_vec_mad_f32(S_k, &s_out[j * S_k], k_d, delta[j]);
+                }
             }
 
             // attn_out[j] = sum_i S[i][j] * q[i] = dot(row j of M, q)
             for (int64_t j = 0; j < S_v; ++j) {
                 float sum = 0.0f;
-                ggml_vec_dot_f32(S_v, &sum, 0, &s_out[j * S_v], 0, q_d, 0, 1);
+                ggml_vec_dot_f32(S_k, &sum, 0, &s_out[j * S_k], 0, q_d, 0, 1);
                 attn_data[j] = sum * scale;
             }
 
@@ -11307,9 +11312,8 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
             if (K > 1) {
                 const int64_t target_slot = n_tokens - 1 - t;
                 if (target_slot >= 0 && target_slot < K) {
-                    float * curr_state_o = state_out_base + target_slot * state_size_per_snap +
-                                     (iv3 * H + iv1) * S_v * S_v;
-                    memcpy(curr_state_o, s_out, S_v * S_v * sizeof(float));
+                    float * curr_state_o = state_out_base + target_slot * state_size_per_snap + (iv3 * H + iv1) * SS;
+                    memcpy(curr_state_o, s_out, SS * sizeof(float));
                 }
             }
         }
