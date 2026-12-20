@@ -566,7 +566,7 @@ A rented cloud machine with its GPU unused: AMD Ryzen 7 5700X (8 cores, 16 threa
 DDR4, 60 GB memory limit, 2026-12-14. The x64 CPU archives of llama-tq v2026.12.12, llama-tq v2026.10.31 and
 upstream b13265, Qwen4-35B-A3B UD-IQ2_XXS (21.8 GiB) and UD-IQ4_XS (29.8 GiB), `llama-bench -ngl 0 -t 8 -fa 1`. At 4k
 `-p 512 -n 128 -d 4096 -r 2`; at 32k `-p 0 -n 128 -d 32768 -r 1`, decoding only, because one fill of 32k tokens takes
-about 15 minutes on this CPU. The run cost 0.78 $ (2.7 hours at 0.209 $/h and the 52 GB download).
+about 15 minutes on this CPU.
 
 Upstream has no TurboQuant types; their rows are compared with upstream `q8_0`. v2026.10.31 does not load
 Qwen4-35B-A3B. Change against upstream in %, negative is slower; in t/s:

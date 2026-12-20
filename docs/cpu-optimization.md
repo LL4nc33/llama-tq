@@ -76,8 +76,7 @@ a high effort for at most this gap.
 
 The flash attention for the TurboQuant types and the Viterbi encoder have AVX2 code but no NEON code, so on ARM they
 run the scalar loops. On x86 the AVX2 path of the Viterbi encoder brought 3.5 times, and the CPU work of 2026-12-09 and 2026-12-10
-(AVX2 V decoders among other changes) took the decode of `ktq2_1`/`vtq2_1` from 4.85 to 21.1 t/s (Qwen3.5-0.8B). A comparable step on ARM is likely, but it needs ARM hardware for every measurement
-(a rented DGX Spark costs about 0.30 $/h).
+(AVX2 V decoders among other changes) took the decode of `ktq2_1`/`vtq2_1` from 4.85 to 21.1 t/s (Qwen3.5-0.8B). A comparable step on ARM is likely, but it needs ARM hardware for every measurement.
 
 ### 7. AVX-512
 
