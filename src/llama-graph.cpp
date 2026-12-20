@@ -2513,7 +2513,8 @@ ggml_tensor * llm_graph_context::build_attn(
         ggml_tensor * v_mla, // TODO: remove
             float     kq_scale,
             int       il,
-        ggml_tensor * mask) const {
+        ggml_tensor * mask,
+            int64_t   n_kv_max) const {
     GGML_ASSERT(v_mla == nullptr);
 
     if (inp->self_k_rot) {
@@ -2550,7 +2551,7 @@ ggml_tensor * llm_graph_context::build_attn(
     ggml_tensor * k = cparams.training ? mctx_cur->get_k_train(ctx0, il, k_cur) : mctx_cur->get_k(ctx0, il);
     ggml_tensor * v = cparams.training ? mctx_cur->get_v_train(ctx0, il, v_cur) : mctx_cur->get_v(ctx0, il);
 
-    ggml_tensor * cur = build_attn_mha(q, k, v, kq_b, kq_mask, sinks, v_mla, kq_scale, il);
+    ggml_tensor * cur = build_attn_mha(q, k, v, kq_b, kq_mask, sinks, v_mla, kq_scale, il, mask ? n_kv_max : 0);
     cb(cur, "kqv_out", il);
 
     if (inp->self_v_rot) {

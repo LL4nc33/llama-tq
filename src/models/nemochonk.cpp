@@ -299,9 +299,10 @@ ggml_tensor * llama_model_nemochonk::graph::build_mqa(llm_graph_input_mem_hybrid
     ggml_tensor * k = ggml_reshape_3d(ctx0, build_lora_mm(l.wk, x), n_embd_head_k, hparams.n_head_kv(il), n_tokens);
     ggml_tensor * v = ggml_reshape_3d(ctx0, build_lora_mm(l.wv, x), n_embd_head_v, hparams.n_head_kv(il), n_tokens);
 
+    // with a selection, each query sees at most indexer_top_k cells, so the attention can gather just those
     ggml_tensor * mask = build_indexer_mask(inp, x, il);
     return build_attn(inp->get_attn(), l.wo, nullptr, nullptr, q, k, v, nullptr, nullptr, nullptr,
-            1.0f/sqrtf(float(n_embd_head_k)), il, mask);
+            1.0f/sqrtf(float(n_embd_head_k)), il, mask, mask ? hparams.indexer_top_k : 0);
 }
 
 ggml_tensor * llama_model_nemochonk::graph::build_moe(ggml_tensor * x, ggml_tensor * routed, int il) {
