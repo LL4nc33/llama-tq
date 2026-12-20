@@ -1,6 +1,6 @@
 # Roadmap
 
-What works, what is in flight and what is planned (as of 2026-12-12). Measured numbers are on the [benchmarks page](docs/benchmarks/README.md),
+What works, what is in flight and what is planned (as of 2026-12-20). Measured numbers are on the [benchmarks page](docs/benchmarks/README.md),
 the history in the [changelog](CHANGELOG.md).
 
 ## What works today
@@ -20,10 +20,19 @@ the history in the [changelog](CHANGELOG.md).
 
 ## In flight
 
-- **Loading `bienenelfe1` GGUFs** (Kolibri-1 under its upstream name) next to `kolibri1`.
+- **Mistral 5 Nano** (NemoChonk architecture): its tokenizer, the built-in MTP head with rollback of the
+  recurrent state, kernels for the gated delta product and the hyper-connections, sparse attention over the
+  indexer selection at long context.
+- **CPU prompt processing:** tiled matrix multiply for k-quant and IQ weights in larger batches, for MoE experts
+  in system RAM ([#18](https://github.com/LL4nc33/llama-tq/issues/18), [cpu-optimization.md](docs/cpu-optimization.md)).
+- **Loading `bienenelfe1` GGUFs** (Kolibri-1 under its upstream name) next to `kolibri1`: done on a branch, not
+  released yet ([#15](https://github.com/LL4nc33/llama-tq/issues/15)).
 
 ## Planned
 
+- **Kolibri 1.1** (named Bienenelfe-1.1 upstream, [#16](https://github.com/LL4nc33/llama-tq/issues/16)).
+- **Draft heads and distillation from a quantized GGUF:** train an MTP-style draft head for models without one,
+  and a distillation mode for LoRA training that learns from a teacher's token distribution.
 - **TurboQuant on every RTX generation:** the kernels are tuned on Turing only; tune them on Ampere, Ada and Blackwell
   (decode close to f16), better 2- and 3-bit K accuracy, a cheaper encoder scale search.
 - **Long-context decode:** split the KV length across SMs (Stream-K style) for single-sequence decode at long context.
@@ -38,8 +47,9 @@ the history in the [changelog](CHANGELOG.md).
   relocatable device code),
   a CUDA release for arm64 (GH200, DGX Spark).
 - **Vulkan:** tests on AMD and Intel GPUs; decoding as fast as CUDA on the same GPU. → [vulkan.md](docs/vulkan.md)
-- **TurboQuant on the CPU:** AVX-512 and NEON kernels; the trellis and `_3s` types still decode 29 % slower than `q8_0`
-  at 4k context (the `*_1` types are as fast).
+- **CPU:** the remaining items of [cpu-optimization.md](docs/cpu-optimization.md): long-context decode, MTP on
+  the CPU, a tiled prompt kernel for a TurboQuant cache, trellis decode (the trellis and `_3s` types still decode
+  29 % slower than `q8_0` at 4k context), NEON and AVX-512.
 
 ## Known issues
 
