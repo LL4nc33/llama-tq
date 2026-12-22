@@ -243,7 +243,11 @@ void llama_model_saver::add_kv_from_model() {
     add_kv(LLM_KV_BLOCK_COUNT,                       hparams.n_layer);
     add_kv(LLM_KV_LEADING_DENSE_BLOCK_COUNT,         hparams.n_layer_dense_lead);
     add_kv(LLM_KV_FEED_FORWARD_LENGTH,               hparams.n_ff_arr, true);
-    add_kv(LLM_KV_EXPERT_FEED_FORWARD_LENGTH,        hparams.n_ff_exp);
+    if (model->arch == LLM_ARCH_NEMOCHONK) {
+        add_kv(LLM_KV_EXPERT_FEED_FORWARD_LENGTH,    hparams.n_ff_exp_arr, true); // 0 for the dense FFN layers
+    } else {
+        add_kv(LLM_KV_EXPERT_FEED_FORWARD_LENGTH,    hparams.n_ff_exp);
+    }
     add_kv(LLM_KV_EXPERT_SHARED_FEED_FORWARD_LENGTH, hparams.n_ff_shexp);
     // FIX: was duplicate LLM_KV_EXPERT_SHARED_FEED_FORWARD_LENGTH, overwriting
     // n_ff_shexp with n_ff_chexp (which is usually 0) and breaking saved MoE GGUFs.
@@ -321,6 +325,12 @@ void llama_model_saver::add_kv_from_model() {
     add_kv(LLM_KV_ATTENTION_INDEXER_HEAD_COUNT,      hparams.indexer_n_head);
     add_kv(LLM_KV_ATTENTION_INDEXER_KEY_LENGTH,      hparams.indexer_head_size);
     add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K,           hparams.indexer_top_k);
+
+    if (model->arch == LLM_ARCH_NEMOCHONK) {
+        add_kv(LLM_KV_HYPER_CONNECTION_COUNT,        hparams.dsv4_hc_mult);
+        add_kv(LLM_KV_MOE_LATENT_SIZE,               hparams.moe_latent_size);
+        add_kv(LLM_KV_ROUTER_BIAS_SPACE,             hparams.router_bias_on_logits ? "logit" : "score");
+    }
 
     if (model->arch == LLM_ARCH_QWEN4EXP) {
         add_kv(LLM_KV_ATTENTION_COMPRESS_RATIOS,     hparams.dsv4_compress_ratios, true);
@@ -477,6 +487,7 @@ void llama_model_saver::add_tensors_from_model() {
     add_tensor(model->hc_head_norm);
     add_tensor(model->hc_head_down);
     add_tensor(model->hc_head_up);
+    add_tensor(model->hc_head_read);
     add_tensor(model->per_layer_tok_embd);
 
     // looped architectures alias physical tensors across cache slots; save each

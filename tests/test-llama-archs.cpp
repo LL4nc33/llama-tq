@@ -294,6 +294,21 @@ static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe) {
     ms.add_kv(LLM_KV_SSM_STATE_SIZE,            uint32_t(128));
     ms.add_kv(LLM_KV_SSM_TIME_STEP_RANK,        n_head);
     ms.add_kv(LLM_KV_SSM_GROUP_COUNT,           arch == LLM_ARCH_PLAMO2 ? 0 : uint32_t(2));
+    if (arch == LLM_ARCH_NEMOCHONK) {
+        // layer 0: dense FFN, layer 1: attention with experts; the others are recurrent
+        std::vector<uint32_t> kv(n_layer), ff(n_layer), ff_exp(n_layer);
+        kv[1] = 1;
+        ff[0] = ff_exp[1] = n_ff;
+        ms.add_kv(LLM_KV_ATTENTION_HEAD_COUNT_KV,     kv);
+        ms.add_kv(LLM_KV_FEED_FORWARD_LENGTH,         ff);
+        ms.add_kv(LLM_KV_EXPERT_FEED_FORWARD_LENGTH,  ff_exp);
+        ms.add_kv(LLM_KV_SSM_INNER_SIZE,              n_head*64);
+        ms.add_kv(LLM_KV_HYPER_CONNECTION_COUNT,      uint32_t(3));
+        ms.add_kv(LLM_KV_ROUTER_BIAS_SPACE,           "logit");
+        ms.add_kv(LLM_KV_MOE_LATENT_SIZE,             n_embd/2);
+        ms.add_kv(LLM_KV_EXPERT_WEIGHTS_SCALE,        3.16f);
+        ms.add_kv(LLM_KV_EXPERT_WEIGHTS_NORM,         true);
+    }
     ms.add_kv(LLM_KV_KDA_HEAD_DIM,              uint32_t(128));
     ms.add_kv(LLM_KV_KDA_SAFE_GATE,              true);
     ms.add_kv(LLM_KV_KDA_GATE_LOWER_BOUND,       -5.0f);
@@ -403,6 +418,8 @@ static bool moe_mandatory(const llm_arch arch) {
         case LLM_ARCH_QWEN35MOE:
         case LLM_ARCH_QWEN4EXP:
         case LLM_ARCH_KOLIBRI1:
+        case LLM_ARCH_BIENENELFE1:
+        case LLM_ARCH_NEMOCHONK:
         case LLM_ARCH_PHIMOE:
         case LLM_ARCH_DBRX:
         case LLM_ARCH_OLMOE:
