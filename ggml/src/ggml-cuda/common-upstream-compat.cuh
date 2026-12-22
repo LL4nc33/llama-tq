@@ -5,6 +5,11 @@
 
 #include "common.cuh"
 
+// the E2M1 values of MXFP4 and NVFP4
+#ifndef kvalues_fp4
+#define kvalues_fp4 kvalues_mxfp4
+#endif
+
 #ifndef GGML_CUDA_CC_AMPERE_GA10X
 #define GGML_CUDA_CC_AMPERE_GA10X 860
 #endif
