@@ -1,6 +1,6 @@
 # Roadmap
 
-What works, what is in flight and what is planned (as of 2026-12-20). Measured numbers are on the [benchmarks page](docs/benchmarks/README.md),
+What works, what is in flight and what is planned (as of 2026-12-22). Measured numbers are on the [benchmarks page](docs/benchmarks/README.md),
 the history in the [changelog](CHANGELOG.md).
 
 ## What works today
@@ -12,7 +12,7 @@ the history in the [changelog](CHANGELOG.md).
 | **Tensor split without P2P** | `-sm tensor` across GPUs without peer access or NCCL, partial sums reduced through pinned host memory. | [tensor-split.md](docs/tensor-split.md) |
 | **Speculative decoding** | MTP drafts from the model's own head (Qwen3.5/3.6/3.8, several slots) or from a separate assistant model (Gemma 4), n-gram modes, DFlash / DFlash2 block diffusion; verify batches of 2-16 queries read the quantized KV cache directly. A vision projector can be loaded next to it (requests with images run without speculation). | [speculative.md](docs/speculative.md) |
 | **Ternary weights** | `PQ2_0` / `PTQ1_0` group-128 ternary types with Hadamard-rotated activations, CUDA mat-vec / MMQ kernels. | [models.md](docs/models.md) |
-| **More architectures** | Kolibri-1 as `kolibri1` (upstream names it `bienenelfe1` since 2026-12-10), K2-Horizon-MoVA-36B-A4B, Qwen3.8, Qwen3.8-Flash-Next and Ternary-Bonsai-2. | [models.md](docs/models.md) |
+| **More architectures** | Mistral 5 Nano (`nemochonk`) with its MTP head, Kolibri-1 as `kolibri1` or `bienenelfe1`, K2-Horizon-MoVA-36B-A4B, Qwen3.8, Qwen3.8-Flash-Next and Ternary-Bonsai-2. | [models.md](docs/models.md) |
 | **Automatic placement** | `-fit` (on by default) places layers, experts in RAM and context to the free device memory. | [models.md](docs/models.md) |
 | **Claude Code** | Anthropic-compatible `/v1/messages` with `cache_control` prompt caching (non-streaming requests, needs `--slot-save-path`), launcher script. | [claude-code.md](docs/claude-code.md) |
 | **Releases** | Linux CPU and Vulkan (x64, arm64), one CUDA archive per GPU generation (sm75, sm86, sm89, sm120), CPU Docker images. | [build.md](docs/build.md#release-archives), [docker.md](docs/docker.md) |
@@ -20,23 +20,20 @@ the history in the [changelog](CHANGELOG.md).
 
 ## In flight
 
-- **Mistral 5 Nano** (NemoChonk architecture): its tokenizer, the built-in MTP head with rollback of the
-  recurrent state, kernels for the gated delta product and the hyper-connections, sparse attention over the
-  indexer selection at long context.
-- **CPU prompt processing:** tiled matrix multiply for k-quant and IQ weights in larger batches, for MoE experts
-  in system RAM ([#18](https://github.com/LL4nc33/llama-tq/issues/18), [cpu-optimization.md](docs/cpu-optimization.md)).
-- **Loading `bienenelfe1` GGUFs** (Kolibri-1 under its upstream name) next to `kolibri1`: done on a branch, not
-  released yet ([#15](https://github.com/LL4nc33/llama-tq/issues/15)).
+- **Kolibri 1.1** (named Bienenelfe-1.1 upstream, [#16](https://github.com/LL4nc33/llama-tq/issues/16)): sparse
+  attention with indexers, keys and values shared between layers, dense leading layers.
+- **CPU prompt processing:** the tiled matrix multiply for k-quant and IQ weights is in; the further items of the
+  CPU plan for MoE experts in system RAM ([#18](https://github.com/LL4nc33/llama-tq/issues/18), [cpu-optimization.md](docs/cpu-optimization.md)).
 
 ## Planned
 
-- **Kolibri 1.1** (named Bienenelfe-1.1 upstream, [#16](https://github.com/LL4nc33/llama-tq/issues/16)).
+- **Mistral 5 Nano:** load the separate `mtp-*.gguf` of its MTP head next to the model.
 - **Draft heads and distillation from a quantized GGUF:** train an MTP-style draft head for models without one,
   and a distillation mode for LoRA training that learns from a teacher's token distribution.
 - **TurboQuant on every RTX generation:** the kernels are tuned on Turing only; tune them on Ampere, Ada and Blackwell
   (decode close to f16), better 2- and 3-bit K accuracy, a cheaper encoder scale search.
 - **Long-context decode:** split the KV length across SMs (Stream-K style) for single-sequence decode at long context.
-- **Upstream sync:** the quantized matmul (MMQ) refactor and its fused gate/up launch (upstream #24127, #29948).
+- **Upstream sync:** the fused gate/up launch of the quantized matmul (upstream #29948).
 - **Speculative decoding:** an Eagle3 drafter (hidden-state extraction and GGUF plumbing are in; the drafter itself is
   not implemented).
 - **Prefill of Qwen4-35B-A3B:** the upstream prefill changes for this model of December (sparse attention over K/V

@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-22
+
+- **Mistral 5 Nano runs** (NemoChonk-Nano-95B-A7B, architecture `nemochonk`): its tokenizer, the gated delta product
+  layers, the hyper-connections, sparse attention over the indexer selection and the built-in MTP head with a rollback of
+  the recurrent state. On two RTX 2060 with the `UD-IQ2_XXS` GGUF and four expert layers on the CPU: prompt 319 t/s at
+  512 tokens and 367 t/s at 2048, decoding 43 t/s, and 49.8 t/s with the MTP head (`--draft-max 2`, a code task, 88.7 %
+  of the drafts accepted). The MTP head runs when it is part of the model GGUF; the GGUF repos ship it as a separate
+  `mtp-*.gguf`, loading that file next to the model is planned. Its kernels run on CUDA and Vulkan
+  ([models.md](docs/models.md#mistral-5-nano-nemochonk)).
+- **Prompt processing of mixture of experts models is 2.5 to 15 % faster on CUDA.** The matmul of quantized weights
+  picks its tiles per GPU architecture and lays out the tokens of the experts as one list of tiles, so the expert
+  matrices of a batch run 1.3 to 2.8 times as fast (512 experts, 10 used, IQ2/IQ1 types, RTX 2060). Qwen3.6-35B-A3B
+  `IQ2_XXS` on one RTX 2060: 1491 instead of 1313 t/s at 512 tokens; Qwen4-35B-A3B `IQ2_XXS` with six expert layers on
+  the CPU: 923 instead of 859 t/s at 2048 tokens; Mistral 5 Nano on two RTX 2060: 367 instead of 346 t/s at 2048 tokens.
+  Decoding and perplexity are unchanged.
+- **Experts in system RAM:** the CPU multiplies K-quant and IQ weights in tiles at larger batches; a perplexity pass of
+  Mistral 5 Nano with four expert layers on the CPU and `--no-op-offload` takes about a quarter less time.
+- **GGUFs with the architecture `bienenelfe1`** (Kolibri-1 under its current name) load next to `kolibri1`.
+
 ## 2026-12-13
 
 - **llama-tq runs on a DGX Spark.** Built from source for `121a-real` (GB10, arm64, CUDA 13.0), every TurboQuant,

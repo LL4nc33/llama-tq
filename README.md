@@ -17,6 +17,7 @@ Run and fine-tune models with long contexts on consumer GPUs. An accurate quanti
 - [LoRA training](docs/finetune.md) directly on quantized GGUFs, MoE included
 - [Tensor split](docs/tensor-split.md) for GPUs without P2P, partial sums added on the host
 - [Qwen4-35B-A3B](docs/models.md#qwen4-35b-a3b-qwen4exp) with up to 512k context on one 12 GB GPU
+- [Mistral 5 Nano](docs/models.md#mistral-5-nano-nemochonk) on two 12 GB GPUs, with its MTP head
 
 ## Install
 
@@ -97,8 +98,6 @@ Every item with its test, or the reason it is still open: [status](docs/status.m
 - Vulkan decodes slower than CUDA.
 - Qwen4-35B-A3B prefills long prompts slower than current upstream.
 - Fine-tuning and the web UI look are experimental.
-- GGUFs with the architecture `bienenelfe1` (Kolibri-1, renamed upstream on 2026-12-10) do not load yet; `kolibri1`
-  GGUFs do.
 
 ## Docs
 

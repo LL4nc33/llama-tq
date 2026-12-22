@@ -195,6 +195,25 @@ llama-server -m Qwen3-Coder-Next-UD-TQ1_0.gguf \
 
 Decode (2026-10-04): 61 t/s short, 37 t/s at 72k.
 
+## Mistral 5 Nano (`nemochonk`)
+
+NemoChonk-Nano-95B-A7B: 40 mixer layers (32 gated delta product layers, 8 attention layers with sparse attention over an
+indexer selection), mixture of experts with a latent projection, hyper-connections between the layers and a built-in
+MTP head. Sources: [mistralai/NemoChonk-Nano-95B-A7B-Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview),
+GGUF [unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF).
+
+The `UD-IQ2_XXS` file (26.8 GB) needs a few expert layers in RAM on two 12 GB GPUs. The `IQ1_S` down experts of some
+layers are slow on the CPU, so it pays to pick the layers whose experts go to RAM by hand:
+
+```bash
+llama-server -m NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf -ngl 99 -fa on -t 8 \
+    -ot "blk\.(5|8|9|10)\.ffn_(up|down)_exps=CPU"
+```
+
+Two RTX 2060 (2026-12-22): prompt 319 t/s at 512 tokens, 367 t/s at 2048. The MTP head runs when it is
+part of the model GGUF (49.8 t/s on a code task with `--draft-max 2`); the repos ship it as a separate `mtp-*.gguf`,
+loading that file next to the model is planned.
+
 ## Aleph Alpha Kolibri-1 (`kolibri1`)
 
 78B MoE with 3.46B active parameters, trained on English and German with a tokenizer tuned for
@@ -204,8 +223,8 @@ full context without positional encoding, so the KV cache stays small and 262k c
 RoPE scaling. The router selects experts on logits plus bias and weights them with the unbiased
 sigmoid. Sources: [Aleph-Alpha/Kolibri-1](https://huggingface.co/Aleph-Alpha/Kolibri-1),
 GGUF [Eliasfpv28/Kolibri-1-Q3_K_S-GGUF](https://huggingface.co/Eliasfpv28/Kolibri-1-Q3_K_S-GGUF).
-The port is based on the patches by Seraphiel102. GGUFs with the architecture `kolibri1` load; `bienenelfe1` (the
-upstream name since 2026-12-10) does not load in this fork yet.
+The port is based on the patches by Seraphiel102. GGUFs with the architecture `kolibri1` and with its current name
+`bienenelfe1` load.
 
 At Q3_K_S (31.5 GiB) part of the routed experts has to stay in RAM. The simplest setup lets `-fit`
 (on by default) decide: it measures weights, KV cache and compute buffers and picks the layer split
