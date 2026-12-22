@@ -1,7 +1,7 @@
 # Build llama-tq locally
 
 Based on the upstream llama.cpp build guide. This fork builds and tests CUDA, Vulkan and the CPU; the other backends
-below are upstream and not tested here ([status](status.md)). For the TurboQuant KV cache types with CUDA set the architecture of your GPU: `-DCMAKE_CUDA_ARCHITECTURES=75` (Turing), `86` (Ampere), `89` (Ada),
+below are upstream and not tested here ([status](status.md)). For the TurboQuant KV cache types with CUDA set the architecture of your GPU: `-DCMAKE_CUDA_ARCHITECTURES=75` (Turing), `80` (Ampere, A100), `86` (Ampere, RTX 30xx), `89` (Ada),
 `120` (Blackwell), several as `"86;89"`. Blackwell builds with CUDA 12.8 since the CUDA code no longer uses relocatable device code (2026-10-12; a CUDA 12.8
 build for `75;80;86;89;120a` passed the tests on an RTX 5090, 2026-10-16); before, the CUDA 12.8 device link for
 `sm_120a` failed. The Blackwell release archive is still built with CUDA 12.9
@@ -10,8 +10,8 @@ build for `75;80;86;89;120a` passed the tests on an RTX 5090, 2026-10-16); befor
 ## Release archives
 
 The [releases page](https://github.com/LL4nc33/llama-tq/releases) has Linux builds: CPU and Vulkan for x64 and arm64 (the arm64 builds are not tested on ARM hardware yet),
-CUDA for x64 with one archive per GPU generation: `sm75` (Turing, RTX 20xx), `sm86` (Ampere: A100 and RTX 30xx), `sm89`
-(Ada, RTX 40xx) and `sm120` (Blackwell, RTX 50xx). The CUDA archives need the CUDA runtime libraries `libcudart.so.12`
+CUDA for x64 with one archive per GPU generation: `sm75` (Turing, RTX 20xx), `sm80` (Ampere, A100), `sm86` (Ampere, RTX
+30xx), `sm89` (Ada, RTX 40xx) and `sm120` (Blackwell, RTX 50xx). The CUDA archives need the CUDA runtime libraries `libcudart.so.12`
 and `libcublas.so.12` (e.g. the packages `cuda-cudart-12-8` and `libcublas-12-8` from NVIDIA's repository) and a driver
 for CUDA 12.8 (570 or newer); the Blackwell archive is built with CUDA 12.9 and needs the 12.9 packages and a driver 575
 or newer. The CPU code of every archive is built for several CPU generations and picked at startup; the CUDA archives up to

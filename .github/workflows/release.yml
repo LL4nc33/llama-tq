@@ -337,9 +337,9 @@ jobs:
         run: |
           mkdir -p release
           mv -v artifact/*.tar.gz release
-          # every archive of the build matrix: CPU and Vulkan for x64 and arm64, CUDA for four GPU generations
+          # every archive of the build matrix: CPU and Vulkan for x64 and arm64, CUDA for five GPU generations
           n=$(ls release/*.tar.gz | wc -l)
-          [ "$n" -eq 8 ] || { echo "expected 8 archives, got $n"; exit 1; }
+          [ "$n" -eq 9 ] || { echo "expected 9 archives, got $n"; exit 1; }
 
       - name: Create release
         id: create_release
